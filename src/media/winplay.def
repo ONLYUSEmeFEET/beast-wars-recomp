@@ -1,0 +1,21 @@
+LIBRARY WINPLAY.DLL
+EXPORTS
+    Player_InitMoviePlayback
+    Player_InitSound
+    Player_StopTimer
+    Player_ReturnPlaybackMode
+    Player_ShutDownSound
+    Player_ShutDownVideo
+    Player_ShutDownMovie
+    Player_ShutDownVideoSystem
+    Player_ShutDownSoundSystem
+    Player_GetDDErrorCode
+    Player_PlayFrame
+    Player_StartTimer
+    Player_MapVideo
+    Player_InitMovie
+    Player_InitPlaybackMode
+    Player_InitVideo
+    Player_InitSoundSystem
+    Player_InitVideoSystem
+    Player_SetPreloadAmount

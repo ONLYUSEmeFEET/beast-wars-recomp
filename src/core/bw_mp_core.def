@@ -1,0 +1,16 @@
+LIBRARY bw_mp_core.dll
+EXPORTS
+    BwCore_GetConfig
+    BwCore_GetConfigMut
+    BwCore_Log
+    BwCore_NotifyRendererState
+    BwCore_RegisterOverlayCallbacks
+    BwCore_SetOverlayModal
+    BwCore_IsOverlayModal
+    BwCore_IsArenaActive
+    BwCore_FlushTelemetry
+    BwCore_WriteUserDump
+    BwCore_GetSkirmishHudState
+    BwCore_GetSettingsMenuState
+    BwCore_RegisterFmvPresenter
+    BwCore_PlayFmv

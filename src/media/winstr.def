@@ -1,0 +1,10 @@
+LIBRARY WINSTR.DLL
+EXPORTS
+    Movie_GetYSize
+    Movie_GetXSize
+    Movie_GetSoundRate
+    Movie_GetSoundChannels
+    Movie_GetSoundPrecision
+    Movie_SetSyncAdjust
+    Movie_GetTotalFrames
+    Movie_GetCurrentFrame

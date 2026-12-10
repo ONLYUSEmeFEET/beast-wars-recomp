@@ -1,0 +1,79 @@
+# =============================================================================
+# Beast Wars: Transformers (1997/1998) Native Recomp - .gitignore
+# Strictly excludes all copyrighted retail/demo game assets, user saves,
+# build artifacts, logs, and prebuilt third-party binary toolchains/SDKs.
+# =============================================================================
+
+# Copyrighted retail discs, demos, patches, and archives (NEVER commit)
+resources/
+*.bin
+*.cue
+*.iso
+*.img
+*.mdf
+*.mds
+*.mwd
+*.mwi
+*.vlo
+*.wad
+*.xmr
+*.xar
+*.tim
+*.vab
+*.vh
+*.vb
+*.str
+*.rpl
+*.xa
+*.cda
+*.ico
+beastwars.ini
+SAVES
+user_dumps/
+release_notes_*.md
+docs/*.docx
+docs/report*
+
+# Loose mod overrides & extracted assets (keep only mods/README.md)
+mods/*
+!mods/README.md
+
+# Build outputs & CMake artifacts
+build/
+build-*/
+out/
+cmake-build-*/
+*.exe
+*.dll
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+*.ilk
+*.exp
+
+# Prebuilt Windows toolchain & binary SDK drops (linked or installed locally)
+third_party/mingw32/
+third_party/SDL2/
+third_party/openal-soft/
+
+# User saves, runtime logs, crash dumps, and screenshot captures
+saves/
+*.sav
+*.sav.tmp
+*.log
+*.dmp
+screenshot/
+
+# Local IDE, OS, Python, and AI workspace tooling
+.vscode/
+.vs/
+.idea/
+.agents/
+specs/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+desktop.ini

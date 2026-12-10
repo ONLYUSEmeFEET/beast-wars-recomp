@@ -1,0 +1,210 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Beast Wars: Transformers (1998 PC) Native Revival",
+  "repo": "ONLYUSEmeFEET/beast-wars-recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Beast Wars: Transformers (1998 PC) retail game folder",
+      "help": "Select the folder containing your legally owned retail Windows 95/98 BW.EXE (962,048 bytes) and BEASTRES.MWD.",
+      "role": "game",
+      "formats": [
+        { "type": "directory" }
+      ],
+      "check": {
+        "files": ["BW.EXE", "BEASTRES.MWD"]
+      }
+    }
+  ],
+  "start": {
+    "program": ["bw_launcher.exe"],
+    "args": ["--game-dir", "{input:game}"]
+  },
+  "saves": [
+    "{install}/runtime/SAVES",
+    "{install}/beastwars.ini"
+  ],
+  "looks": {
+    "graphics": "opengl",
+    "lines": 480
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        { "path": "{install}/beastwars.ini" }
+      ],
+      "game_path": "Paths/game_dir",
+      "new": {
+        "Paths/cdda_cue": "",
+        "Paths/ps1_disc": "",
+        "Video/mode": "borderless",
+        "Video/width": "1280",
+        "Video/height": "960",
+        "Video/monitor": "0",
+        "Video/vsync": "1",
+        "Video/texture_filter": "nearest",
+        "Video/aspect_mode": "hor+",
+        "Video/hud_layout": "edge",
+        "Video/fps_mode": "60",
+        "Video/fog_mode": "classic",
+        "Video/ps1_hud_contrast": "0",
+        "Video/gfx_msaa": "0",
+        "Video/gfx_bloom": "0",
+        "Video/gfx_dynamic_lights": "0",
+        "Video/gfx_anisotropy": "0",
+        "Audio/bgm_volume": "100",
+        "Audio/sfx_volume": "100",
+        "Audio/audio_source": "auto",
+        "Controls/modern_controls": "1",
+        "Controls/mouse_sens": "1.00",
+        "Controls/invert_y": "0",
+        "Controls/gamepad_deadzone": "0.18",
+        "Gameplay/skip_fmv": "1",
+        "Gameplay/fmv_source": "auto",
+        "Gameplay/no_energon_drain": "0",
+        "Gameplay/hud_kill_feed": "1",
+        "Gameplay/hud_hit_feedback": "1",
+        "Gameplay/default_bot_count": "3",
+        "Gameplay/default_bot_diff": "1",
+        "Gameplay/language": "2"
+      }
+    }
+  ],
+  "folders": {
+    "saves": [
+      { "path": "{install}/runtime" }
+    ],
+    "logs": [
+      { "path": "{install}/runtime" }
+    ]
+  },
+  "exit_codes": {
+    "1": "Game folder selection was cancelled.",
+    "2": "Selected folder does not contain retail BW.EXE and BEASTRES.MWD.",
+    "3": "Retail BW.EXE or BEASTRES.MWD could not be staged into runtime/.",
+    "5": "A required runtime DLL (BWD3D16R.DLL, bw_mp_core.dll, WINPLAY.DLL, WINSTR.DLL, SDL2.dll, or OpenAL32.dll) is missing or locked by another running BW.EXE process."
+  },
+  "settings": [
+    {
+      "id": "display_mode",
+      "label": "Display Mode",
+      "type": "choice",
+      "config": "main",
+      "key": "Video/mode",
+      "options": [
+        { "value": "borderless", "label": "Borderless Fullscreen" },
+        { "value": "windowed", "label": "Windowed" },
+        { "value": "fullscreen", "label": "Fullscreen" }
+      ]
+    },
+    {
+      "id": "aspect_mode",
+      "label": "Aspect Ratio",
+      "type": "choice",
+      "config": "main",
+      "key": "Video/aspect_mode",
+      "options": [
+        { "value": "hor+", "label": "True Hor+ Widescreen" },
+        { "value": "4:3", "label": "Classic 4:3" },
+        { "value": "stretch", "label": "Stretch 16:9" }
+      ]
+    },
+    {
+      "id": "hud_layout",
+      "label": "HUD Layout",
+      "type": "choice",
+      "config": "main",
+      "key": "Video/hud_layout",
+      "options": [
+        { "value": "edge", "label": "Edge-Anchored" },
+        { "value": "safe43", "label": "4:3 Safe-Zone" }
+      ]
+    },
+    {
+      "id": "fps_mode",
+      "label": "Frame Rate",
+      "type": "choice",
+      "config": "main",
+      "key": "Video/fps_mode",
+      "options": [
+        { "value": "60", "label": "60 FPS (Interpolated)" },
+        { "value": "30", "label": "30 FPS (1998 Authentic)" }
+      ]
+    },
+    {
+      "id": "texture_filter",
+      "label": "Texture Filter",
+      "type": "choice",
+      "config": "main",
+      "key": "Video/texture_filter",
+      "options": [
+        { "value": "nearest", "label": "Sharp (1998 Nearest)" },
+        { "value": "bilinear", "label": "Smooth (Bilinear)" }
+      ]
+    },
+    {
+      "id": "gfx_msaa",
+      "label": "Anti-Aliasing (MSAA)",
+      "type": "choice",
+      "config": "main",
+      "key": "Video/gfx_msaa",
+      "options": [
+        { "value": "0", "label": "Off (Classic)" },
+        { "value": "2", "label": "2x MSAA" },
+        { "value": "4", "label": "4x MSAA" },
+        { "value": "8", "label": "8x MSAA" }
+      ]
+    },
+    {
+      "id": "gfx_bloom",
+      "label": "Emissive Bloom",
+      "type": "choice",
+      "config": "main",
+      "key": "Video/gfx_bloom",
+      "options": [
+        { "value": "0", "label": "Off" },
+        { "value": "1", "label": "Low" },
+        { "value": "2", "label": "High" }
+      ]
+    },
+    {
+      "id": "gfx_lights",
+      "label": "Dynamic Lights",
+      "type": "choice",
+      "config": "main",
+      "key": "Video/gfx_dynamic_lights",
+      "options": [
+        { "value": "0", "label": "Off" },
+        { "value": "1", "label": "On" }
+      ]
+    },
+    {
+      "id": "gfx_aniso",
+      "label": "Anisotropic Filtering",
+      "type": "choice",
+      "config": "main",
+      "key": "Video/gfx_anisotropy",
+      "options": [
+        { "value": "0", "label": "Off" },
+        { "value": "4", "label": "4x" },
+        { "value": "8", "label": "8x" },
+        { "value": "16", "label": "16x" }
+      ]
+    },
+    {
+      "id": "audio_source",
+      "label": "Music Source",
+      "type": "choice",
+      "config": "main",
+      "key": "Audio/audio_source",
+      "options": [
+        { "value": "auto", "label": "Auto (PC CD-DA / PS1 XA)" },
+        { "value": "cdda", "label": "PC CD-DA Only" },
+        { "value": "xa", "label": "PS1 XA Music (AUDIO1-4.STR)" }
+      ]
+    }
+  ]
+}
