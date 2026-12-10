@@ -51,16 +51,16 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j 4
 
-      - name: Setup MSVC x86 Developer Environment
+      - name: Setup MSVC x64 Developer Environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
-          arch: x86
+          arch: x64
 
-      - name: Build bw_launcher.exe with MSVC (clean AV-friendly UCRT PE)
+      - name: Build bw_launcher.exe with MSVC x64 (self-contained /MT UCRT PE)
         shell: pwsh
         run: |
           rc /nologo /I src /I src/launcher /I build /fo build/bw_launcher.res src/launcher/bw_launcher.rc
-          cl /nologo /O2 /MD /W3 /D_CRT_SECURE_NO_WARNINGS /I src /I build `
+          cl /nologo /O2 /MT /W3 /D_CRT_SECURE_NO_WARNINGS /I src /I build `
              src/launcher/bw_launcher.c src/launcher/pc_disc_extract.c src/launcher/min_inflate.c src/common/bw_config.c `
              build/bw_launcher.res `
              /Fe:build/bw_launcher.exe `
