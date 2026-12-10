@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "common/bw_config.h"
+#include "launcher/pc_disc_extract.h"
 
 /* Inline COM GUIDs for IFileOpenDialog (avoid -luuid import bloat) */
 static const GUID kCLSID_FileOpenDialog = {
@@ -87,25 +88,38 @@ static int stage_file_idempotent(const char* src, const char* dst, int multi_ins
     return 0;
 }
 
-static int pick_game_folder_dialog(char* out_dir, size_t out_sz) {
+static int pick_game_source_dialog(char* out_path, size_t out_sz) {
     HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     int did_init = SUCCEEDED(hr);
     IFileOpenDialog* dlg = NULL;
     hr = CoCreateInstance(&kCLSID_FileOpenDialog, NULL, CLSCTX_ALL, &kIID_IFileOpenDialog, (void**)&dlg);
     int ok = 0;
     if (SUCCEEDED(hr) && dlg) {
+        static const COMDLG_FILTERSPEC k_filters[] = {
+            { L"Beast Wars PC Disc Image or BW.EXE", L"*.cue;*.bin;*.iso;*.mdf;*.mds;BW.EXE" },
+            { L"PC Disc Images (*.cue;*.bin;*.iso;*.mdf;*.mds)", L"*.cue;*.bin;*.iso;*.mdf;*.mds" },
+            { L"Retail Executable (BW.EXE)", L"BW.EXE" },
+            { L"All Files (*.*)", L"*.*" }
+        };
         DWORD opts = 0;
         if (SUCCEEDED(IFileOpenDialog_GetOptions(dlg, &opts))) {
-            IFileOpenDialog_SetOptions(dlg, opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+            IFileOpenDialog_SetOptions(dlg, opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
         }
-        IFileOpenDialog_SetTitle(dlg, L"Select Beast Wars: Transformers (1998 PC) Folder (containing BW.EXE & BEASTRES.MWD)");
+        IFileOpenDialog_SetFileTypes(dlg, (UINT)(sizeof(k_filters) / sizeof(k_filters[0])), k_filters);
+        IFileOpenDialog_SetFileTypeIndex(dlg, 1);
+        IFileOpenDialog_SetTitle(dlg, L"Select Beast Wars PC Disc (.cue/.bin/.iso/.mdf/.mds) or BW.EXE");
         if (SUCCEEDED(IFileOpenDialog_Show(dlg, NULL))) {
             IShellItem* item = NULL;
             if (SUCCEEDED(IFileOpenDialog_GetResult(dlg, &item)) && item) {
                 PWSTR wpath = NULL;
                 if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &wpath)) && wpath) {
-                    WideCharToMultiByte(CP_ACP, 0, wpath, -1, out_dir, (int)out_sz, NULL, NULL);
+                    WideCharToMultiByte(CP_ACP, 0, wpath, -1, out_path, (int)out_sz, NULL, NULL);
                     CoTaskMemFree(wpath);
+                    /* If user selected BW.EXE inside a folder, store the parent folder */
+                    if (!bw_is_disc_image_path(out_path)) {
+                        char* slash = strrchr(out_path, '\\');
+                        if (slash) *slash = '\0';
+                    }
                     ok = 1;
                 }
                 IShellItem_Release(item);
@@ -170,7 +184,7 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
     int argc = __argc;
     char** argv = __argv;
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--game-dir") == 0 && i + 1 < argc) {
+        if ((strcmp(argv[i], "--game-dir") == 0 || strcmp(argv[i], "--pc-disc") == 0) && i + 1 < argc) {
             snprintf(cfg.game_dir, sizeof(cfg.game_dir), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--cdda-cue") == 0 && i + 1 < argc) {
             snprintf(cfg.cdda_cue, sizeof(cfg.cdda_cue), "%s", argv[++i]);
@@ -269,34 +283,6 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
     s_llog = fopen(llog_path, "w");
     llog("[Launcher] Start game_dir='%s' verify=%d\n", cfg.game_dir, cfg.cli_verify_frames);
 
-    /* Locate retail game_dir (BW.EXE + BEASTRES.MWD) */
-    char src_exe[600], src_mwd[600];
-    snprintf(src_exe, sizeof(src_exe), "%s\\BW.EXE", cfg.game_dir);
-    snprintf(src_mwd, sizeof(src_mwd), "%s\\BEASTRES.MWD", cfg.game_dir);
-
-    if (!cfg.game_dir[0] || !file_exists(src_exe) || !file_exists(src_mwd)) {
-        /* Try local exe_dir first */
-        snprintf(src_exe, sizeof(src_exe), "%s\\BW.EXE", exe_dir);
-        snprintf(src_mwd, sizeof(src_mwd), "%s\\BEASTRES.MWD", exe_dir);
-        if (file_exists(src_exe) && file_exists(src_mwd)) {
-            snprintf(cfg.game_dir, sizeof(cfg.game_dir), "%s", exe_dir);
-        } else if (!pick_game_folder_dialog(cfg.game_dir, sizeof(cfg.game_dir))) {
-            return 1;
-        }
-        snprintf(src_exe, sizeof(src_exe), "%s\\BW.EXE", cfg.game_dir);
-        snprintf(src_mwd, sizeof(src_mwd), "%s\\BEASTRES.MWD", cfg.game_dir);
-        if (!file_exists(src_exe) || !file_exists(src_mwd)) {
-            MessageBoxA(NULL,
-                        "Selected folder does not contain retail BW.EXE and BEASTRES.MWD.",
-                        "Beast Wars Revival Launcher", MB_ICONERROR | MB_OK);
-            return 2;
-        }
-        if (!cfg.cli_multi_instance && !cfg.cli_video_override && !cfg.cli_skirmish &&
-            !cfg.cli_net_host && !cfg.cli_net_join && cfg.cli_sp_level < 0) {
-            bw_config_save(&cfg, ini_path);
-        }
-    }
-
     /* Store full path to bw_launcher.exe so LAUNCH 2ND SCREEN works from runtime/ CWD */
     GetModuleFileNameA(NULL, cfg.launcher_path, sizeof(cfg.launcher_path));
 
@@ -310,30 +296,95 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
     snprintf(dst_exe, sizeof(dst_exe), "%s\\BW.EXE", cfg.runtime_dir);
     snprintf(dst_mwd, sizeof(dst_mwd), "%s\\BEASTRES.MWD", cfg.runtime_dir);
 
-    if (!stage_file_idempotent(src_exe, dst_exe, cfg.cli_multi_instance)) {
-        MessageBoxA(NULL, "Failed to stage BW.EXE into runtime directory.",
-                    "Beast Wars Revival Launcher", MB_ICONERROR | MB_OK);
-        return 3;
-    }
-    if (!file_exists(dst_mwd)) {
-        if (!CreateHardLinkA(dst_mwd, src_mwd, NULL)) {
-            if (!CopyFileA(src_mwd, dst_mwd, FALSE)) {
-                MessageBoxA(NULL, "Failed to stage BEASTRES.MWD into runtime directory.",
-                            "Beast Wars Revival Launcher", MB_ICONERROR | MB_OK);
-                return 4;
-            }
+    /* Locate retail game source: either a PC disc image (.cue/.bin/.iso/.mdf/.mds)
+     * or an extracted folder containing BW.EXE + BEASTRES.MWD */
+    int is_disc = (cfg.game_dir[0] && bw_is_disc_image_path(cfg.game_dir) && file_exists(cfg.game_dir)) ? 1 : 0;
+    char src_exe[600], src_mwd[600];
+    snprintf(src_exe, sizeof(src_exe), "%s\\BW.EXE", cfg.game_dir);
+    snprintf(src_mwd, sizeof(src_mwd), "%s\\BEASTRES.MWD", cfg.game_dir);
+
+    if (!is_disc && (!cfg.game_dir[0] || !file_exists(src_exe) || !file_exists(src_mwd))) {
+        /* Try local exe_dir first */
+        snprintf(src_exe, sizeof(src_exe), "%s\\BW.EXE", exe_dir);
+        snprintf(src_mwd, sizeof(src_mwd), "%s\\BEASTRES.MWD", exe_dir);
+        if (file_exists(src_exe) && file_exists(src_mwd)) {
+            snprintf(cfg.game_dir, sizeof(cfg.game_dir), "%s", exe_dir);
+        } else if (s_headless || !pick_game_source_dialog(cfg.game_dir, sizeof(cfg.game_dir))) {
+            return 1;
+        }
+        is_disc = (cfg.game_dir[0] && bw_is_disc_image_path(cfg.game_dir) && file_exists(cfg.game_dir)) ? 1 : 0;
+        snprintf(src_exe, sizeof(src_exe), "%s\\BW.EXE", cfg.game_dir);
+        snprintf(src_mwd, sizeof(src_mwd), "%s\\BEASTRES.MWD", cfg.game_dir);
+        if (!is_disc && (!file_exists(src_exe) || !file_exists(src_mwd))) {
+            show_err("Selected path is not a valid Beast Wars PC disc image or folder containing BW.EXE and BEASTRES.MWD.");
+            return 2;
+        }
+        if (!cfg.cli_multi_instance && !cfg.cli_video_override && !cfg.cli_skirmish &&
+            !cfg.cli_net_host && !cfg.cli_net_join && cfg.cli_sp_level < 0) {
+            bw_config_save(&cfg, ini_path);
         }
     }
 
-    /* Stage SAVES as a flat file (never a directory) if absent in runtime_dir */
-    char src_saves[600], dst_saves[600];
-    snprintf(src_saves, sizeof(src_saves), "%s\\SAVES", cfg.game_dir);
-    snprintf(dst_saves, sizeof(dst_saves), "%s\\SAVES", cfg.runtime_dir);
-    if (file_exists(src_saves) && !file_exists(dst_saves)) {
-        CopyFileA(src_saves, dst_saves, TRUE);
+    if (is_disc) {
+        char data_path[512] = "";
+        char cue_path[512]  = "";
+        if (!bw_resolve_disc_data_path(cfg.game_dir, data_path, sizeof(data_path), cue_path, sizeof(cue_path))) {
+            show_err("Could not locate the disc data image (.bin/.iso/.mdf) for the selected PC disc.");
+            return 3;
+        }
+        char err[512] = "";
+        llog("[Launcher] Extracting/verifying PC disc image '%s'...\n", data_path);
+        if (!bw_extract_pc_disc(data_path, cfg.runtime_dir, err, sizeof(err))) {
+            show_err(err[0] ? err : "Failed to extract BW.EXE and BEASTRES.MWD from PC disc image.");
+            return 3;
+        }
+        snprintf(cfg.pc_disc_image, sizeof(cfg.pc_disc_image), "%s", data_path);
+        if (cue_path[0] && !cfg.cdda_cue[0]) {
+            snprintf(cfg.cdda_cue, sizeof(cfg.cdda_cue), "%s", cue_path);
+        }
+        llog("[Launcher] PC disc ready: data='%s' cdda='%s'\n", cfg.pc_disc_image, cfg.cdda_cue);
+    } else {
+        if (!stage_file_idempotent(src_exe, dst_exe, cfg.cli_multi_instance)) {
+            show_err("Failed to stage BW.EXE into runtime directory.");
+            return 3;
+        }
+        if (!file_exists(dst_mwd)) {
+            if (!CreateHardLinkA(dst_mwd, src_mwd, NULL)) {
+                if (!CopyFileA(src_mwd, dst_mwd, FALSE)) {
+                    show_err("Failed to stage BEASTRES.MWD into runtime directory.");
+                    return 4;
+                }
+            }
+        }
+
+        /* Stage SAVES as a flat file (never a directory) if absent in runtime_dir */
+        char src_saves[600], dst_saves[600];
+        snprintf(src_saves, sizeof(src_saves), "%s\\SAVES", cfg.game_dir);
+        snprintf(dst_saves, sizeof(dst_saves), "%s\\SAVES", cfg.runtime_dir);
+        if (file_exists(src_saves) && !file_exists(dst_saves)) {
+            CopyFileA(src_saves, dst_saves, TRUE);
+        }
+        if (file_exists(dst_saves)) {
+            SetFileAttributesA(dst_saves, FILE_ATTRIBUTE_NORMAL);
+        }
     }
-    if (file_exists(dst_saves)) {
-        SetFileAttributesA(dst_saves, FILE_ATTRIBUTE_NORMAL);
+
+    /* Verify staged/extracted BW.EXE is the supported retail English 962,048-byte build */
+    {
+        WIN32_FILE_ATTRIBUTE_DATA exe_info;
+        if (!GetFileAttributesExA(dst_exe, GetFileExInfoStandard, &exe_info) ||
+            exe_info.nFileSizeHigh != 0 || exe_info.nFileSizeLow != 962048u) {
+            char msg[512];
+            unsigned long sz = (GetFileAttributesExA(dst_exe, GetFileExInfoStandard, &exe_info) && exe_info.nFileSizeHigh == 0)
+                             ? (unsigned long)exe_info.nFileSizeLow : 0ul;
+            snprintf(msg, sizeof(msg),
+                     "Unsupported BW.EXE size (%lu bytes).\n"
+                     "Expected the retail English 1998 PC build (962,048 bytes).\n"
+                     "European 973,312-byte builds (bw_fg / bw_is) are not supported.",
+                     sz);
+            show_err(msg);
+            return 2;
+        }
     }
 
     /* Stage custom DLLs & runtime dependencies next to staged BW.EXE */

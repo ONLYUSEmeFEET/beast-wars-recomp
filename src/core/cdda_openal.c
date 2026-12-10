@@ -83,6 +83,8 @@ typedef struct {
     int valid;
     uint32_t start_lba;
     uint32_t end_lba;
+    uint64_t start_off;
+    uint32_t sec_sz;
 } CddaTrack;
 
 static CddaTrack s_tracks[32];
@@ -151,7 +153,76 @@ static void parse_cue_once(void) {
         snprintf(cue_path, sizeof(cue_path), "BW.cue");
     }
     if (!cue_path[0]) {
-        BwCore_Log("[CD-DA] No BW.cue found (set cdda_cue in beastwars.ini to enable Redbook music).\n");
+        BwCore_Log("[CD-DA] No BW.cue/.mds found (set cdda_cue in beastwars.ini to enable Redbook music).\n");
+        return;
+    }
+
+    /* Check for Alcohol 120% .MDS track descriptor alongside .MDF */
+    size_t clen = strlen(cue_path);
+    if (clen >= 4 && _stricmp(cue_path + clen - 4, ".mds") == 0) {
+        FILE* mf = fopen(cue_path, "rb");
+        if (!mf) return;
+        fseek(mf, 0, SEEK_END);
+        long msz = ftell(mf);
+        fseek(mf, 0, SEEK_SET);
+        if (msz < 0x80 || msz > 1024 * 1024) { fclose(mf); return; }
+        uint8_t* d = (uint8_t*)malloc((size_t)msz);
+        if (!d) { fclose(mf); return; }
+        if (fread(d, 1, (size_t)msz, mf) != (size_t)msz || memcmp(d, "MEDIA DESCRIPTOR", 16) != 0) {
+            free(d); fclose(mf); return;
+        }
+        fclose(mf);
+
+        /* Resolve sibling .mdf path */
+        snprintf(s_bin_path, sizeof(s_bin_path), "%s", cue_path);
+        memcpy(s_bin_path + clen - 4, ".mdf", 4);
+        if (!file_exists_a(s_bin_path)) {
+            s_bin_path[0] = '\0';
+            free(d);
+            return;
+        }
+
+        uint32_t sess_off = *(const uint32_t*)(d + 0x50);
+        if (sess_off + 24u <= (uint32_t)msz) {
+            uint8_t  nall = d[sess_off + 10];
+            uint32_t boff = *(const uint32_t*)(d + sess_off + 20);
+            int max_track = 0;
+            for (uint32_t i = 0; i < nall; i++) {
+                uint32_t o = boff + i * 80u;
+                if (o + 48u > (uint32_t)msz) break;
+                uint8_t  point   = d[o + 4];
+                uint16_t sec_sz  = *(const uint16_t*)(d + o + 16);
+                uint32_t slba    = *(const uint32_t*)(d + o + 36);
+                uint64_t soff    = *(const uint64_t*)(d + o + 40);
+                if (point >= 1 && point < 32 && (sec_sz == 2352u || sec_sz == 2448u)) {
+                    s_tracks[point].valid     = 1;
+                    s_tracks[point].start_lba = slba;
+                    s_tracks[point].start_off = soff;
+                    s_tracks[point].sec_sz    = sec_sz;
+                    if ((int)point > max_track) max_track = (int)point;
+                }
+            }
+            if (max_track >= 2) {
+                s_num_tracks = max_track;
+                WIN32_FILE_ATTRIBUTE_DATA fa;
+                uint64_t fbytes = 0;
+                if (GetFileAttributesExA(s_bin_path, GetFileExInfoStandard, &fa)) {
+                    fbytes = ((uint64_t)fa.nFileSizeHigh << 32) | fa.nFileSizeLow;
+                }
+                for (int t = 1; t <= max_track; t++) {
+                    if (!s_tracks[t].valid) continue;
+                    if (t < max_track && s_tracks[t + 1].valid) {
+                        s_tracks[t].end_lba = s_tracks[t + 1].start_lba;
+                    } else if (fbytes > s_tracks[t].start_off && s_tracks[t].sec_sz > 0) {
+                        s_tracks[t].end_lba = s_tracks[t].start_lba +
+                            (uint32_t)((fbytes - s_tracks[t].start_off) / s_tracks[t].sec_sz);
+                    }
+                }
+                BwCore_Log("[CD-DA] Loaded MDS (%d tracks, sec=%u) MDF=%s\n",
+                           max_track, (unsigned)s_tracks[2].sec_sz, s_bin_path);
+            }
+        }
+        free(d);
         return;
     }
 
@@ -187,6 +258,8 @@ static void parse_cue_once(void) {
             if (sscanf(p + 9, "%d:%d:%d", &m, &s, &fr) == 3) {
                 s_tracks[cur_track].valid = 1;
                 s_tracks[cur_track].start_lba = (uint32_t)((m * 60 + s) * 75 + fr);
+                s_tracks[cur_track].start_off = (uint64_t)s_tracks[cur_track].start_lba * 2352u;
+                s_tracks[cur_track].sec_sz = 2352u;
             }
         }
     }
@@ -326,13 +399,25 @@ static void play_track(int track) {
 
     FILE* f = fopen(s_bin_path, "rb");
     if (!f) return;
-    uint64_t byte_off = (uint64_t)s_tracks[track].start_lba * 2352u;
+    uint32_t sec_sz = s_tracks[track].sec_sz ? s_tracks[track].sec_sz : 2352u;
+    uint64_t byte_off = s_tracks[track].start_off;
     size_t byte_len = (size_t)sectors * 2352u;
     if (_fseeki64(f, (__int64)byte_off, SEEK_SET) != 0) { fclose(f); return; }
 
-    void* pcm = malloc(byte_len);
+    uint8_t* pcm = (uint8_t*)malloc(byte_len);
     if (!pcm) { fclose(f); return; }
-    size_t got = fread(pcm, 1, byte_len, f);
+    size_t got = 0;
+    if (sec_sz == 2352u) {
+        got = fread(pcm, 1, byte_len, f);
+    } else {
+        /* Strided read for 2448-byte .MDF sectors (2352 PCM + 96 subchannel) */
+        uint8_t raw[2448];
+        for (uint32_t s = 0; s < sectors; s++) {
+            if (fread(raw, 1, sec_sz, f) != sec_sz) break;
+            memcpy(pcm + got, raw, 2352u);
+            got += 2352u;
+        }
+    }
     fclose(f);
 
     if (got > 0) {

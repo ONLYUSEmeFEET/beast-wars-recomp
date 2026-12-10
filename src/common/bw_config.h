@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-#define BW_CONFIG_MAGIC   0x57425236u /* "6RBW" */
-#define BW_CONFIG_VERSION 6u
+#define BW_CONFIG_MAGIC   0x57425237u /* "7RBW" */
+#define BW_CONFIG_VERSION 7u
 
 #define BW_ACT_FORWARD   0
 #define BW_ACT_BACKWARD  1
@@ -73,6 +73,7 @@ typedef struct BwRuntimeConfig {
 
     /* Paths (UTF-8 / ANSI Win32 paths) */
     char game_dir[512];
+    char pc_disc_image[512]; /* Resolved .iso/.bin/.mdf when launched from a PC disc image */
     char cdda_cue[512];
     char ps1_disc[512];
     char ini_path[512];

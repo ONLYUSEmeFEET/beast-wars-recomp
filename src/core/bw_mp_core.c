@@ -160,6 +160,10 @@ static void hook_create_window_iat(void) {
 static int patch_exact_local(uintptr_t va, const uint8_t* expected,
                              const uint8_t* replacement, size_t len, const char* label) {
     const uint8_t* cur = (const uint8_t*)va;
+    if (memcmp(cur, replacement, len) == 0) {
+        BwCore_Log("[WIN11 OK] %s at VA 0x%08X (already patched)\n", label, (unsigned)va);
+        return 1;
+    }
     if (memcmp(cur, expected, len) != 0) {
         BwCore_Log("[WIN11 FAIL] %s at VA 0x%08X (got %02X %02X, exp %02X %02X)\n",
                    label, (unsigned)va, cur[0], len > 1 ? cur[1] : 0, expected[0], len > 1 ? expected[1] : 0);
@@ -206,6 +210,18 @@ static void apply_win11_patches_local(void) {
     /* 7. Multi-instance ERROR_ALREADY_EXISTS branch (0x0048ae38, Raw 0x08a238): 75 0c -> eb 0c */
     const uint8_t e7[2] = { 0x75, 0x0c }, p7[2] = { 0xeb, 0x0c };
     patch_exact_local(0x0048ae38u, e7, p7, 2, "Multi-Instance Semaphore");
+
+    /* 8. Retail CD-ROM drive check bypass for clean DATA1.CAB BW.EXE (SHA 16A371FC...):
+     *    Already patched on EN RIP (76341434) & Beast_Wars_fix (D66C3C6D).
+     *    VA 0x00476319 (Raw 0x075719): 74 0c -> 90 90
+     *    VA 0x0047632e (Raw 0x07572e): 74 04 -> 90 90
+     *    VA 0x00476332 (Raw 0x075732): 75    -> eb */
+    const uint8_t e8a[2] = { 0x74, 0x0c }, p8a[2] = { 0x90, 0x90 };
+    const uint8_t e8b[2] = { 0x74, 0x04 }, p8b[2] = { 0x90, 0x90 };
+    const uint8_t e8c[1] = { 0x75 },       p8c[1] = { 0xeb };
+    patch_exact_local(0x00476319u, e8a, p8a, 2, "Retail CD Check 1");
+    patch_exact_local(0x0047632eu, e8b, p8b, 2, "Retail CD Check 2");
+    patch_exact_local(0x00476332u, e8c, p8c, 1, "Retail CD Check 3");
 }
 
 static void load_launch_config(void) {

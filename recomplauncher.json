@@ -6,15 +6,13 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Beast Wars: Transformers (1998 PC) retail game folder",
-      "help": "Select the folder containing your legally owned retail Windows 95/98 BW.EXE (962,048 bytes) and BEASTRES.MWD.",
+      "label": "Beast Wars: Transformers (1998 PC) Disc Image or Game Folder",
+      "help": "Select your legally owned 1998 PC disc image (.cue, .bin, .iso, .mdf, .mds) OR an extracted folder containing BW.EXE (962,048 bytes) and BEASTRES.MWD.",
       "role": "game",
       "formats": [
+        { "type": "file", "extensions": ["cue", "bin", "iso", "mdf", "mds"] },
         { "type": "directory" }
-      ],
-      "check": {
-        "files": ["BW.EXE", "BEASTRES.MWD"]
-      }
+      ]
     }
   ],
   "start": {
@@ -82,9 +80,9 @@
     ]
   },
   "exit_codes": {
-    "1": "Game folder selection was cancelled.",
-    "2": "Selected folder does not contain retail BW.EXE and BEASTRES.MWD.",
-    "3": "Retail BW.EXE or BEASTRES.MWD could not be staged into runtime/.",
+    "1": "Game disc or folder selection was cancelled.",
+    "2": "Selected path is not a valid Beast Wars PC disc image or folder containing BW.EXE and BEASTRES.MWD.",
+    "3": "Retail BW.EXE or BEASTRES.MWD could not be extracted or staged into runtime/.",
     "5": "A required runtime DLL (BWD3D16R.DLL, bw_mp_core.dll, WINPLAY.DLL, WINSTR.DLL, SDL2.dll, or OpenAL32.dll) is missing or locked by another running BW.EXE process."
   },
   "settings": [

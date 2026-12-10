@@ -212,6 +212,22 @@ static int locate_pc_rpl(const char* bw_movie_path, RplSource* out) {
     const char* base = basename_of(bw_movie_path);
     if (!base || !base[0]) return 0;
 
+    /* 0. If launched from a PC disc image (.iso/.bin/.mdf), probe it directly first */
+    if (cfg && cfg->pc_disc_image[0] && file_exists_a(cfg->pc_disc_image)) {
+        static const struct { int sec_sz; int data_off; } k_geoms[] = {
+            { 2048,  0 },
+            { 2352, 24 },
+            { 2352, 16 },
+            { 2448, 24 },
+            { 2448, 16 },
+        };
+        for (int i = 0; i < (int)(sizeof(k_geoms) / sizeof(k_geoms[0])); i++) {
+            if (open_pc_rpl_from_iso(cfg->pc_disc_image, k_geoms[i].sec_sz, k_geoms[i].data_off, base, out)) {
+                return 1;
+            }
+        }
+    }
+
     /* 1. Try loose .RPL in game_dir\fmv\, game_dir\3dfx\, or game_dir\ */
     if (cfg && cfg->game_dir[0]) {
         static const char* const k_sub[] = { "fmv\\", "3dfx\\", "" };

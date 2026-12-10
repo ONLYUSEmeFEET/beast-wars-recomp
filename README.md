@@ -1,10 +1,10 @@
-# Beast Wars: Transformers (1998 PC) – Windows 11 Revival & Recomp (`v0.1.0`)
+# Beast Wars: Transformers (1998 PC) – Windows 11 Revival & Recomp (`v0.2.0`)
 
 **True Hor+ Widescreen • 60 FPS Interpolation • OpenGL Graphics FX • Offline 4-Player Bot Skirmish • Winsock2 LAN & Online Multiplayer • PC CD-DA & PS1 Disc Media Support**
 
 A native Windows 11 modernization and multiplayer revival of **Beast Wars: Transformers** (Millennium Interactive / SCE Cambridge Studio / Hasbro Interactive, 1998 PC), powered by a custom OpenGL renderer (`BWD3D16R.DLL`), OpenAL-soft Redbook/PS1 audio & Escape 130/MDEC FMV shims, SDL2 Dual-Analog & modern WASD/mouse-look input, tactical Arena Bot AI, and a non-blocking Winsock2 TCP+UDP replacement for the original DirectPlay / MSN Gaming Zone multiplayer stack.
 
-> **Early Feedback Release (`v0.1.0`):** This is an early public test build shared for community feedback on Single-Player Campaign, Rescue Missions, Offline Bot Skirmish, LAN/Online Multiplayer, and the Graphics FX suite.
+> **Early Feedback Release (`v0.2.0`):** Now supports direct **PC disc image auto-extraction** (`.cue`/`.bin`, `.iso`, `.mdf`/`.mds`) with automatic Redbook CD-DA music & `.RPL` FMVs, plus `Beast_Wars_fix` `BW.EXE` compatibility, alongside Single-Player Campaign, Rescue Missions, Offline Bot Skirmish, LAN/Online Multiplayer, and the Graphics FX suite.
 >
 > **Legal Notice:** This repository and its releases contain **zero copyrighted game assets or retail binaries**. You **must** supply your own legally owned copy of the retail **1998 Windows PC release of Beast Wars: Transformers** (see [Supported Retail Builds](#supported-retail-builds) below).
 
@@ -26,7 +26,7 @@ To play this build, you need the following legally owned game files:
 
 | Component | Required? | Exact Supported Version | Notes |
 | :--- | :---: | :--- | :--- |
-| **1998 Windows 95/98 PC Release (English)** | **Required** | Retail English `BW.EXE` (`962,048` bytes) + `BEASTRES.MWD` | Point RecompLauncher or `bw_launcher.exe` at your installed/extracted PC game folder. European `bw_fg.exe` and modified/cracked `BW.EXE` binaries are not supported (Win11 fixes are applied cleanly in memory at launch). |
+| **1998 Windows 95/98 PC Release (English)** | **Required** | **Any** retail English PC disc image (`.cue`/`.bin`, `.iso`, `.mdf`/`.mds`) **OR** an installed/extracted folder containing `BW.EXE` (`962,048` bytes – retail CD, No-CD rip, or `Beast_Wars_fix`) + `BEASTRES.MWD` | Point RecompLauncher or `bw_launcher.exe` directly at your PC disc image or extracted folder. InstallShield 5 `DATA1.CAB` extraction, CD-DA Redbook audio (`.cue`/`.bin` & `.mds`/`.mdf`), `.RPL` FMVs, and Win11 patches are handled automatically in pure C99. European `bw_fg.exe` (`973,312` B) is not supported. |
 | **PC CD-ROM Disc Image (`.cue` + `.bin`)** | Optional | Retail PC CD-ROM image (placed in game folder or set via `Paths/cdda_cue`) | Restores all 12 original PC Redbook CD-DA music tracks via OpenAL-soft and PC Escape 130 `.RPL` cutscenes. |
 | **PlayStation 1 Disc Image (`.bin`)** | Optional | **USA (`SLUS-00508`)**, **Europe PAL (`SLES-00709`)**, or **Japan (`SLPS-01076`)** | Auto-detected when placed in the game folder (or via `--ps1-disc` / `Paths/ps1_disc`). Unlocks PS1 37.8 kHz stereo XA-ADPCM music (`AUDIO1–4.STR`) and PS1 MDEC `.STR` cutscenes, live-switchable in **Options -> Audio / Gameplay**. |
 
@@ -65,14 +65,13 @@ To play this build, you need the following legally owned game files:
 ## Quick Start
 
 ### Option 1: RecompLauncher (Recommended)
-1. Download `beast-wars-recomp-0.1.0-windows-x86.zip` from the Releases page (or import via `recomplauncher.json`).
-2. When prompted, select your retail **1998 PC Beast Wars** folder containing `BW.EXE` and `BEASTRES.MWD`.
-3. Optionally drop your PC `.cue`/`.bin` or PS1 `.bin` disc image into the game folder for soundtrack & FMVs.
-4. Click **Play**!
+1. Download `beast-wars-recomp-0.2.0-windows-x86.zip` from the Releases page (or import via `recomplauncher.json`).
+2. When prompted, select your retail **1998 PC Beast Wars** disc image (`.cue`, `.bin`, `.iso`, `.mdf`, `.mds`) **or** an extracted folder containing `BW.EXE` and `BEASTRES.MWD`.
+3. Click **Play**! On first launch with a disc image, `BW.EXE` and `BEASTRES.MWD` auto-extract into `runtime/` and cache for instant repeat launches.
 
 ### Option 2: Standalone Windows 11
-1. Extract `beast-wars-recomp-0.1.0-windows-x86.zip` to a folder of your choice.
-2. Run `bw_launcher.exe` and select your retail PC game folder on first launch.
+1. Extract `beast-wars-recomp-0.2.0-windows-x86.zip` to a folder of your choice.
+2. Run `bw_launcher.exe` and select your retail PC disc image (`.cue`/`.bin`/`.iso`/`.mdf`/`.mds`) or `BW.EXE` on first launch.
 3. Settings auto-save to `beastwars.ini` and game saves persist in `runtime/SAVES`.
 
 ---

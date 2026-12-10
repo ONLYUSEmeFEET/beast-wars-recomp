@@ -102,6 +102,8 @@ target_link_options(bw_mp_core PRIVATE -static-libgcc)
 # =============================================================================
 add_executable(bw_launcher WIN32
     src/launcher/bw_launcher.c
+    src/launcher/pc_disc_extract.c
+    src/launcher/min_inflate.c
     src/common/bw_config.c
     src/launcher/bw_launcher.rc
 )
