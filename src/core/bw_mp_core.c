@@ -21,7 +21,9 @@ static int             s_renderer_active = 0;
 
 /* Early CreateWindowExA IAT hook to set 4K Per-Monitor V2 DPI awareness before MRAPIWindow creation */
 typedef HWND (WINAPI *CreateWindowExAFn)(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, LPVOID);
-static CreateWindowExAFn s_orig_CreateWindowExA = NULL;
+typedef LONG (WINAPI *RegQueryValueExAFn)(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
+static CreateWindowExAFn  s_orig_CreateWindowExA  = NULL;
+static RegQueryValueExAFn s_orig_RegQueryValueExA = NULL;
 
 void __cdecl BwCore_Log(const char* fmt, ...) {
     if (!s_log_file) return;
@@ -132,8 +134,39 @@ static HWND WINAPI hook_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR title, DWOR
     return hwnd;
 }
 
+static LONG WINAPI hook_RegQueryValueExA(HKEY hKey, LPCSTR lpValueName, LPDWORD lpReserved,
+                                         LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData) {
+    if (lpValueName && _stricmp(lpValueName, "MR_RENDERER_CORE") == 0) {
+        uint8_t core[0xc0];
+        memset(core, 0, sizeof(core));
+        core[0x00] = 0x05; core[0x02] = 0x01;
+        core[0x04] = 0xc0;
+        core[0x08] = 0x01;
+        *(uint32_t*)(core + 0x0c) = 0x000ddbffu;
+        *(uint32_t*)(core + 0x10) = 0x0001c000u;
+        *(uint32_t*)(core + 0x14) = 0x0001c201u;
+        core[0x18] = 0x32;
+        *(uint32_t*)(core + 0x1c) = 640;
+        *(uint32_t*)(core + 0x20) = 480;
+        *(uint32_t*)(core + 0x24) = 16;
+        memcpy(core + 0x2c, "BWD3D16R.DLL", 13);
+        memcpy(core + 0x3c, "MRD3DSetupRenderer", 19);
+        memcpy(core + 0x5c, "OpenGL 3.3 Revival Renderer", 28);
+        if (lpType) *lpType = REG_BINARY;
+        if (lpcbData) {
+            if (lpData && *lpcbData >= sizeof(core)) {
+                memcpy(lpData, core, sizeof(core));
+            }
+            *lpcbData = (DWORD)sizeof(core);
+        }
+        return ERROR_SUCCESS;
+    }
+    return s_orig_RegQueryValueExA ? s_orig_RegQueryValueExA(hKey, lpValueName, lpReserved, lpType, lpData, lpcbData)
+                                   : ERROR_FILE_NOT_FOUND;
+}
+
 static void hook_create_window_iat(void) {
-    /* Scan BW.EXE IAT in USER32.dll for CreateWindowExA without hardcoding an unverified IAT slot */
+    /* Scan BW.EXE IAT for USER32.dll!CreateWindowExA and ADVAPI32.dll!RegQueryValueExA */
     HMODULE exe = GetModuleHandleA(NULL);
     if (!exe) return;
     uint8_t* base = (uint8_t*)exe;
@@ -145,16 +178,20 @@ static void hook_create_window_iat(void) {
     IMAGE_IMPORT_DESCRIPTOR* imp = (IMAGE_IMPORT_DESCRIPTOR*)(base + imp_rva);
     for (; imp->Name; imp++) {
         const char* dll = (const char*)(base + imp->Name);
-        if (_stricmp(dll, "USER32.dll") != 0) continue;
+        int is_u32 = (_stricmp(dll, "USER32.dll") == 0);
+        int is_adv = (_stricmp(dll, "ADVAPI32.dll") == 0);
+        if (!is_u32 && !is_adv) continue;
         IMAGE_THUNK_DATA* ilt = (IMAGE_THUNK_DATA*)(base + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk : imp->FirstThunk));
         IMAGE_THUNK_DATA* iat = (IMAGE_THUNK_DATA*)(base + imp->FirstThunk);
         for (; ilt->u1.AddressOfData; ilt++, iat++) {
             if (IMAGE_SNAP_BY_ORDINAL(ilt->u1.Ordinal)) continue;
             IMAGE_IMPORT_BY_NAME* ibn = (IMAGE_IMPORT_BY_NAME*)(base + ilt->u1.AddressOfData);
-            if (strcmp((const char*)ibn->Name, "CreateWindowExA") == 0) {
+            if (is_u32 && strcmp((const char*)ibn->Name, "CreateWindowExA") == 0) {
                 bw_patch_iat((uintptr_t)&iat->u1.Function, (void*)hook_CreateWindowExA,
                              (void**)&s_orig_CreateWindowExA);
-                return;
+            } else if (is_adv && strcmp((const char*)ibn->Name, "RegQueryValueExA") == 0) {
+                bw_patch_iat((uintptr_t)&iat->u1.Function, (void*)hook_RegQueryValueExA,
+                             (void**)&s_orig_RegQueryValueExA);
             }
         }
     }

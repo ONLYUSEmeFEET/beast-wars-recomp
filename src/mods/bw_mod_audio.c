@@ -83,9 +83,18 @@ static int           s_alias_count = 0;
 static int           s_alias_pack_idx = -1;
 
 static uint8_t       s_logged_bits[65536 / 8];
-static uint8_t*      s_orig_tramp = NULL;
 
-typedef int (__cdecl *MRSNDPlaySoundFn)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+static int __attribute__((naked, noinline)) orig_MRSNDPlaySound_tramp(
+    uint32_t sfx_id, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
+    (void)sfx_id; (void)a1; (void)a2; (void)a3; (void)a4;
+    __asm__ volatile(
+        "subl $4, %%esp\n\t"
+        "movl 0x004c4988, %%eax\n\t"
+        "pushl $0x00487428\n\t"
+        "ret\n\t"
+        ::: "memory"
+    );
+}
 
 static uint16_t rd16(const uint8_t* p) {
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
@@ -363,7 +372,7 @@ static int __cdecl hook_MRSNDPlaySound(uint32_t sfx_id, uint32_t a1, uint32_t a2
     if (play_custom_sfx(id)) {
         return 1;
     }
-    return ((MRSNDPlaySoundFn)s_orig_tramp)(sfx_id, a1, a2, a3, a4);
+    return orig_MRSNDPlaySound_tramp(sfx_id, a1, a2, a3, a4);
 }
 
 void bw_mod_audio_install_hooks(void) {
@@ -376,16 +385,6 @@ void bw_mod_audio_install_hooks(void) {
         BwCore_Log("[Mods-Audio] MRSNDPlaySound prologue mismatch at 0x00487420 – hook skipped.\n");
         return;
     }
-
-    s_orig_tramp = (uint8_t*)VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (!s_orig_tramp) return;
-    memcpy(s_orig_tramp, k_exp, 8);
-    s_orig_tramp[8] = 0xE9;
-    int32_t back_rel = (int32_t)((va + 8u) - ((uintptr_t)s_orig_tramp + 13u));
-    memcpy(s_orig_tramp + 9, &back_rel, 4);
-    DWORD old_p = 0;
-    VirtualProtect(s_orig_tramp, 32, PAGE_EXECUTE_READ, &old_p);
-    FlushInstructionCache(GetCurrentProcess(), s_orig_tramp, 16);
 
     bw_patch_verified_jmp(va, k_exp, 8, (void*)hook_MRSNDPlaySound);
     BwCore_Log("[Mods-Audio] Hooked MRSNDPlaySound (0x00487420) for custom audio/voiceovers.\n");

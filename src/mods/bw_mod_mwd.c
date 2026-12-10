@@ -11,10 +11,17 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef int   (__cdecl *MRLoadResourceFn)(uint32_t res_id);
 typedef void* (__cdecl *MRAllocMemFn)(uint32_t size, const char* tag);
 
-static uint8_t* s_mwd_tramp = NULL;
+static int __attribute__((naked, noinline)) orig_MRLoadResource_tramp(uint32_t res_id) {
+    (void)res_id;
+    __asm__ volatile(
+        "movl $1, 0x00513840\n\t"
+        "pushl $0x0048a31a\n\t"
+        "ret\n\t"
+        ::: "memory"
+    );
+}
 
 static int resolve_mwd_override(uint32_t res_id, char* out_path, size_t out_sz) {
     static const char* const k_exts[] = { "xar", "xmr", "vlo", "wad", "map", "dat", "bin" };
@@ -63,7 +70,7 @@ static int __cdecl hook_MRLoadResource(uint32_t res_id) {
             }
         }
     }
-    return ((MRLoadResourceFn)s_mwd_tramp)(res_id);
+    return orig_MRLoadResource_tramp(res_id);
 }
 
 void bw_mod_mwd_install_hooks(void) {
@@ -77,16 +84,6 @@ void bw_mod_mwd_install_hooks(void) {
         BwCore_Log("[Mods-MWD] MRLoadResource prologue mismatch at 0x0048a310 – hook skipped.\n");
         return;
     }
-
-    s_mwd_tramp = (uint8_t*)VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (!s_mwd_tramp) return;
-    memcpy(s_mwd_tramp, k_exp, 10);
-    s_mwd_tramp[10] = 0xE9;
-    int32_t back_rel = (int32_t)((va + 10u) - ((uintptr_t)s_mwd_tramp + 15u));
-    memcpy(s_mwd_tramp + 11, &back_rel, 4);
-    DWORD old_p = 0;
-    VirtualProtect(s_mwd_tramp, 32, PAGE_EXECUTE_READ, &old_p);
-    FlushInstructionCache(GetCurrentProcess(), s_mwd_tramp, 16);
 
     bw_patch_verified_jmp(va, k_exp, 10, (void*)hook_MRLoadResource);
     BwCore_Log("[Mods-MWD] Hooked MRLoadResource (0x0048a310) for BEASTRES.MWD overrides.\n");

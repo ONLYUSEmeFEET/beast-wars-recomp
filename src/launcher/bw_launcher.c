@@ -2,23 +2,15 @@
  * bw_launcher.exe – Windows 11 Runtime Stager, In-Memory Patcher & DLL Injector
  * Phase 2A – Strictly guarded patch_exact() against clean retail BW.EXE (962,048 bytes).
  */
-#define COBJMACROS
 #include <windows.h>
-#include <shobjidl.h>
+#include <commdlg.h>
+#include <shellapi.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 #include "common/bw_config.h"
 #include "launcher/pc_disc_extract.h"
-
-/* Inline COM GUIDs for IFileOpenDialog (avoid -luuid import bloat) */
-static const GUID kCLSID_FileOpenDialog = {
-    0xDC1C5A9C, 0xE88A, 0x4DDE, { 0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7 }
-};
-static const GUID kIID_IFileOpenDialog = {
-    0xD57C7288, 0xD4AD, 0x4768, { 0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60 }
-};
 
 static FILE* s_llog = NULL;
 static int   s_headless = 0;
@@ -89,82 +81,29 @@ static int stage_file_idempotent(const char* src, const char* dst, int multi_ins
 }
 
 static int pick_game_source_dialog(char* out_path, size_t out_sz) {
-    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    int did_init = SUCCEEDED(hr);
-    IFileOpenDialog* dlg = NULL;
-    hr = CoCreateInstance(&kCLSID_FileOpenDialog, NULL, CLSCTX_ALL, &kIID_IFileOpenDialog, (void**)&dlg);
-    int ok = 0;
-    if (SUCCEEDED(hr) && dlg) {
-        static const COMDLG_FILTERSPEC k_filters[] = {
-            { L"Beast Wars PC Disc Image or BW.EXE", L"*.cue;*.bin;*.iso;*.mdf;*.mds;BW.EXE" },
-            { L"PC Disc Images (*.cue;*.bin;*.iso;*.mdf;*.mds)", L"*.cue;*.bin;*.iso;*.mdf;*.mds" },
-            { L"Retail Executable (BW.EXE)", L"BW.EXE" },
-            { L"All Files (*.*)", L"*.*" }
-        };
-        DWORD opts = 0;
-        if (SUCCEEDED(IFileOpenDialog_GetOptions(dlg, &opts))) {
-            IFileOpenDialog_SetOptions(dlg, opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
-        }
-        IFileOpenDialog_SetFileTypes(dlg, (UINT)(sizeof(k_filters) / sizeof(k_filters[0])), k_filters);
-        IFileOpenDialog_SetFileTypeIndex(dlg, 1);
-        IFileOpenDialog_SetTitle(dlg, L"Select Beast Wars PC Disc (.cue/.bin/.iso/.mdf/.mds) or BW.EXE");
-        if (SUCCEEDED(IFileOpenDialog_Show(dlg, NULL))) {
-            IShellItem* item = NULL;
-            if (SUCCEEDED(IFileOpenDialog_GetResult(dlg, &item)) && item) {
-                PWSTR wpath = NULL;
-                if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &wpath)) && wpath) {
-                    WideCharToMultiByte(CP_ACP, 0, wpath, -1, out_path, (int)out_sz, NULL, NULL);
-                    CoTaskMemFree(wpath);
-                    /* If user selected BW.EXE inside a folder, store the parent folder */
-                    if (!bw_is_disc_image_path(out_path)) {
-                        char* slash = strrchr(out_path, '\\');
-                        if (slash) *slash = '\0';
-                    }
-                    ok = 1;
-                }
-                IShellItem_Release(item);
-            }
-        }
-        IFileOpenDialog_Release(dlg);
+    char buf[512] = "";
+    OPENFILENAMEA ofn;
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.lpstrFilter =
+        "Beast Wars PC Disc or BW.EXE\0*.cue;*.bin;*.iso;*.mdf;*.mds;BW.EXE\0"
+        "PC Disc Images (*.cue;*.bin;*.iso;*.mdf;*.mds)\0*.cue;*.bin;*.iso;*.mdf;*.mds\0"
+        "Retail Executable (BW.EXE)\0BW.EXE\0"
+        "All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = buf;
+    ofn.nMaxFile = (DWORD)sizeof(buf);
+    ofn.lpstrTitle = "Select Beast Wars PC Disc (.cue/.bin/.iso/.mdf/.mds) or BW.EXE";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameA(&ofn)) return 0;
+    snprintf(out_path, out_sz, "%s", buf);
+    if (!bw_is_disc_image_path(out_path)) {
+        char* slash = strrchr(out_path, '\\');
+        if (slash) *slash = '\0';
     }
-    if (did_init) CoUninitialize();
-    return ok;
+    return 1;
 }
 
-static int write_hkcu_renderer_core(void) {
-    /* Exact 0xc0-byte REG_BINARY MR_RENDERER_CORE struct (verified from BWARS.REG & 0x004843a0) */
-    uint8_t core[0xc0];
-    memset(core, 0, sizeof(core));
-    /* Version / header fields matching retail BWARS.REG */
-    core[0x00] = 0x05; core[0x02] = 0x01;
-    core[0x04] = 0xc0; /* struct size = 0xc0 */
-    core[0x08] = 0x01; /* flags: hardware 3D */
-    /* Retail BWARS.REG 3D hardware caps + bit 0 (High-Detail 3D frontend: full-clear Title Screen
-     * with both flame layers, 3D Main Menu background heads, and colored Faction Select lighting) */
-    *(uint32_t*)(core + 0x0c) = 0x000ddbffu;
-    *(uint32_t*)(core + 0x10) = 0x0001c000u;
-    *(uint32_t*)(core + 0x14) = 0x0001c201u;
-    core[0x18] = 0x32;
-    /* Default 640x480x16 logical viewport hint (scaled to native res by OpenGL 3.3 BWD3D16R.DLL) */
-    *(uint32_t*)(core + 0x1c) = 640;
-    *(uint32_t*)(core + 0x20) = 480;
-    *(uint32_t*)(core + 0x24) = 16;
-    /* +0x2c..+0x3b: strictly 16-byte bare DLL name */
-    memcpy(core + 0x2c, "BWD3D16R.DLL", 13);
-    /* +0x3c: GetProcAddress export name */
-    memcpy(core + 0x3c, "MRD3DSetupRenderer", 19);
-    /* +0x5c: human-readable device name */
-    memcpy(core + 0x5c, "OpenGL 3.3 Revival Renderer", 28);
-    /* +0x9c = 0 (no DDRAW device GUID fixup) */
-
-    HKEY hk = NULL;
-    LONG rc = RegCreateKeyExA(HKEY_CURRENT_USER, "SOFTWARE\\Hasbro\\BeastWars",
-                              0, NULL, 0, KEY_WRITE, NULL, &hk, NULL);
-    if (rc != ERROR_SUCCESS) return 0;
-    rc = RegSetValueExA(hk, "MR_RENDERER_CORE", 0, REG_BINARY, core, (DWORD)sizeof(core));
-    RegCloseKey(hk);
-    return rc == ERROR_SUCCESS;
-}
+/* Renderer configuration is supplied virtually in-process via bw_mp_core.dll (zero registry writes!) */
 
 /* Clean PE-loader chaining via WINPLAY.DLL -> bw_mp_core.dll (zero cross-process memory APIs!) */
 
@@ -411,12 +350,6 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
         }
     }
 
-    if (!write_hkcu_renderer_core()) {
-        MessageBoxA(NULL, "Failed to write HKCU\\SOFTWARE\\Hasbro\\BeastWars\\MR_RENDERER_CORE.",
-                    "Beast Wars Revival Launcher", MB_ICONERROR | MB_OK);
-        return 6;
-    }
-
     /* Pass runtime config via a clean per-launch temp file + environment variable (zero cross-process APIs) */
     char launch_cfg_path[640];
     snprintf(launch_cfg_path, sizeof(launch_cfg_path), "%s\\bw_launch_%lu.cfg",
@@ -430,31 +363,30 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
     }
     SetEnvironmentVariableA("BW_RECOMP_CFG", launch_cfg_path);
 
-    STARTUPINFOA si;
-    PROCESS_INFORMATION pi;
-    memset(&si, 0, sizeof(si));
-    memset(&pi, 0, sizeof(pi));
-    si.cb = sizeof(si);
+    SHELLEXECUTEINFOA sei;
+    memset(&sei, 0, sizeof(sei));
+    sei.cbSize       = sizeof(sei);
+    sei.fMask        = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    sei.lpVerb       = "open";
+    sei.lpFile       = dst_exe;
+    sei.lpDirectory  = cfg.runtime_dir;
+    sei.nShow        = SW_SHOWNORMAL;
 
-    if (!CreateProcessA(dst_exe, NULL, NULL, NULL, FALSE,
-                        0, NULL, cfg.runtime_dir, &si, &pi)) {
+    if (!ShellExecuteExA(&sei) || !sei.hProcess) {
         DeleteFileA(launch_cfg_path);
-        MessageBoxA(NULL, "Failed to launch staged BW.EXE.",
-                    "Beast Wars Revival Launcher", MB_ICONERROR | MB_OK);
+        show_err("Failed to launch staged BW.EXE.");
         return 7;
     }
 
-    llog("[Launcher] Launched BW.EXE PID=%lu (native PE load -> WINPLAY.DLL -> bw_mp_core.dll)\n",
-         (unsigned long)pi.dwProcessId);
+    llog("[Launcher] Launched BW.EXE (native PE load -> WINPLAY.DLL -> bw_mp_core.dll)\n");
 
-    WaitForSingleObject(pi.hProcess, INFINITE);
+    WaitForSingleObject(sei.hProcess, INFINITE);
     DWORD exit_code = 0;
-    GetExitCodeProcess(pi.hProcess, &exit_code);
+    GetExitCodeProcess(sei.hProcess, &exit_code);
     DeleteFileA(launch_cfg_path);
     llog("[Launcher] BW.EXE exited with code %lu\n", (unsigned long)exit_code);
 
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
+    CloseHandle(sei.hProcess);
     if (s_llog) fclose(s_llog);
     return (int)exit_code;
 }

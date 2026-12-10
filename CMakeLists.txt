@@ -118,7 +118,8 @@ target_include_directories(bw_launcher PRIVATE src "${CMAKE_SOURCE_DIR}/src/laun
 if(EXISTS "${CMAKE_BINARY_DIR}/bw_retail.ico")
     target_compile_definitions(bw_launcher PRIVATE HAVE_BW_ICON=1)
 endif()
-target_link_libraries(bw_launcher PRIVATE ole32 shell32 advapi32 user32 gdi32 comdlg32)
+target_compile_options(bw_launcher PRIVATE -O2)
+target_link_libraries(bw_launcher PRIVATE shell32 user32 gdi32 comdlg32)
 target_link_options(bw_launcher PRIVATE -static-libgcc)
 
 # Stage SDL2.dll and soft_oal.dll -> OpenAL32.dll into build/

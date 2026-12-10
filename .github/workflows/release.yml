@@ -45,16 +45,32 @@ jobs:
           Expand-Archive -Path third_party/openal.zip -DestinationPath third_party -Force
           Move-Item -Force "third_party/openal-soft-1.24.2-bin" "third_party/openal-soft"
 
-      - name: Configure & Build (32-bit Release)
+      - name: Configure & Build DLLs (32-bit MinGW Release)
         shell: msys2 {0}
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j 4
 
+      - name: Setup MSVC x86 Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+
+      - name: Build bw_launcher.exe with MSVC (clean AV-friendly UCRT PE)
+        shell: pwsh
+        run: |
+          rc /nologo /I src /I src/launcher /I build /fo build/bw_launcher.res src/launcher/bw_launcher.rc
+          cl /nologo /O2 /MD /W3 /D_CRT_SECURE_NO_WARNINGS /I src /I build `
+             src/launcher/bw_launcher.c src/launcher/pc_disc_extract.c src/launcher/min_inflate.c src/common/bw_config.c `
+             build/bw_launcher.res `
+             /Fe:build/bw_launcher.exe `
+             /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /DYNAMICBASE /NXCOMPAT `
+             user32.lib gdi32.lib shell32.lib comdlg32.lib
+
       - name: Package clean Windows release zip
         shell: pwsh
         run: |
-          $ver = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ github.event.inputs.version || 'dev' }}" }
+          $ver = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" -replace '^v','' } else { "${{ github.event.inputs.version || 'dev' }}" }
           ./tools/package_release.ps1 -Version $ver
 
       - name: Upload build artifact

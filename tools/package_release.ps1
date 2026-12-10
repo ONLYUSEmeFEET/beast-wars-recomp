@@ -1,7 +1,8 @@
 # Packages a clean, asset-free Windows x86 release zip for GitHub Releases & RecompLauncher.
 # Contains ZERO copyrighted retail game assets and ZERO user beastwars.ini configs.
 param(
-    [string]$Version = "0.1.0"
+    [string]$Version = "0.2.0",
+    [switch]$ScanVT
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,7 +44,8 @@ if (-not (Test-Path $stripExe)) {
     if ($stripCmd) { $stripExe = $stripCmd.Source } else { $stripExe = $null }
 }
 if ($stripExe) {
-    & $stripExe --strip-all (Join-Path $stage "bw_launcher.exe")
+    # Only strip MinGW DLLs (--strip-unneeded preserves export tables); Release builds already strip bw_launcher.exe
+    # and MSVC-built bw_launcher.exe must NOT be touched by GNU strip.exe.
     foreach ($dll in @("BWD3D16R.DLL", "bw_mp_core.dll", "WINPLAY.DLL", "WINSTR.DLL")) {
         & $stripExe --strip-unneeded (Join-Path $stage $dll)
     }
@@ -107,3 +109,12 @@ $hash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash
 Write-Host "Created clean release package: $zipPath"
 Write-Host "SHA-256: $hash"
 Get-Item $zipPath | Select-Object Name, @{Name="MB";Expression={[math]::Round($_.Length/1MB,2)}}
+
+if ($ScanVT) {
+    $vtScript = Join-Path $root "tools\vt_scan.py"
+    Write-Host "Running live VirusTotal v3 scan on $zipName..."
+    & python $vtScript $zipPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "VIRUSTOTAL GATE FAILED: release zip was flagged (exit=$LASTEXITCODE)."
+    }
+}
