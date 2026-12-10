@@ -67,7 +67,11 @@
         "Gameplay/hud_hit_feedback": "1",
         "Gameplay/default_bot_count": "3",
         "Gameplay/default_bot_diff": "1",
-        "Gameplay/language": "2"
+        "Gameplay/language": "2",
+        "Mods/active_pack": "",
+        "Mods/custom_audio": "1",
+        "Mods/custom_textures": "1",
+        "Mods/custom_models": "1"
       }
     }
   ],
@@ -77,6 +81,9 @@
     ],
     "logs": [
       { "path": "{install}/runtime" }
+    ],
+    "mods": [
+      { "path": "{install}/mods" }
     ]
   },
   "exit_codes": {
