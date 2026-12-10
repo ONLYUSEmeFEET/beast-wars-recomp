@@ -377,12 +377,14 @@ void bw_mod_audio_install_hooks(void) {
         return;
     }
 
-    s_orig_tramp = (uint8_t*)VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    s_orig_tramp = (uint8_t*)VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!s_orig_tramp) return;
     memcpy(s_orig_tramp, k_exp, 8);
     s_orig_tramp[8] = 0xE9;
     int32_t back_rel = (int32_t)((va + 8u) - ((uintptr_t)s_orig_tramp + 13u));
     memcpy(s_orig_tramp + 9, &back_rel, 4);
+    DWORD old_p = 0;
+    VirtualProtect(s_orig_tramp, 32, PAGE_EXECUTE_READ, &old_p);
     FlushInstructionCache(GetCurrentProcess(), s_orig_tramp, 16);
 
     bw_patch_verified_jmp(va, k_exp, 8, (void*)hook_MRSNDPlaySound);

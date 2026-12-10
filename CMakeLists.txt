@@ -4,9 +4,13 @@ project(beast_wars_recomp C)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# 32-bit x86 Windows PE flags (DEP, ASLR, zero warnings)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+# 32-bit x86 Windows PE flags (DEP, ASLR, Release -O2, stripped symbols, zero warnings)
 add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-cast-function-type -Wno-format-truncation)
-add_link_options(-Wl,--dynamicbase -Wl,--nxcompat)
+add_link_options(-Wl,--dynamicbase -Wl,--nxcompat $<$<CONFIG:Release>:-s>)
 
 set(SDL2_ROOT "${CMAKE_SOURCE_DIR}/third_party/SDL2/i686-w64-mingw32")
 set(OPENAL_ROOT "${CMAKE_SOURCE_DIR}/third_party/openal-soft")
@@ -110,7 +114,7 @@ add_executable(bw_launcher WIN32
     src/common/bw_config.c
     src/launcher/bw_launcher.rc
 )
-target_include_directories(bw_launcher PRIVATE src "${CMAKE_BINARY_DIR}")
+target_include_directories(bw_launcher PRIVATE src "${CMAKE_SOURCE_DIR}/src/launcher" "${CMAKE_BINARY_DIR}")
 if(EXISTS "${CMAKE_BINARY_DIR}/bw_retail.ico")
     target_compile_definitions(bw_launcher PRIVATE HAVE_BW_ICON=1)
 endif()

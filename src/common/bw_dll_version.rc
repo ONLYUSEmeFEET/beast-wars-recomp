@@ -16,6 +16,7 @@ BEGIN
             VALUE "CompanyName",      "Beast Wars Recomp Community"
             VALUE "FileDescription",  "Beast Wars: Transformers Windows 11 Revival Runtime Module"
             VALUE "FileVersion",      "0.2.0.0"
+            VALUE "LegalCopyright",   "MIT License (Revival Code); Original Game (c) Hasbro Interactive / Millennium Interactive"
             VALUE "ProductName",      "Beast Wars: Transformers Native Revival"
             VALUE "ProductVersion",   "0.2.0.0"
         END

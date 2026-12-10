@@ -4,6 +4,9 @@
 101 ICON "bw_retail.ico"
 #endif
 
+/* Standard asInvoker UAC & Windows 10/11 compatibility manifest */
+1 24 "bw_launcher.manifest"
+
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION     0,2,0,0
 PRODUCTVERSION  0,2,0,0
@@ -21,6 +24,7 @@ BEGIN
             VALUE "FileDescription",  "Beast Wars: Transformers Windows 11 Revival Launcher"
             VALUE "FileVersion",      "0.2.0.0"
             VALUE "InternalName",     "bw_launcher"
+            VALUE "LegalCopyright",   "MIT License (Revival Code); Original Game (c) Hasbro Interactive / Millennium Interactive"
             VALUE "OriginalFilename", "bw_launcher.exe"
             VALUE "ProductName",      "Beast Wars: Transformers Native Revival"
             VALUE "ProductVersion",   "0.2.0.0"

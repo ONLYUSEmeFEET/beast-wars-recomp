@@ -95,7 +95,11 @@ if ($objdump) {
             throw "VT HYGIENE FAILED: $bin is missing VERSIONINFO metadata!"
         }
     }
-    Write-Host "VT Hygiene Gate PASSED: 0 cross-process APIs, VERSIONINFO verified on all 5 binaries."
+    $launcherBytes = [System.IO.File]::ReadAllText((Join-Path $stage "bw_launcher.exe"), [System.Text.Encoding]::ASCII)
+    if ($launcherBytes -notmatch "asInvoker") {
+        throw "VT HYGIENE FAILED: bw_launcher.exe is missing embedded asInvoker UAC manifest!"
+    }
+    Write-Host "VT Hygiene Gate PASSED: 0 cross-process APIs, VERSIONINFO on all 5 binaries, asInvoker manifest verified."
 }
 
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -CompressionLevel Optimal
