@@ -17,6 +17,7 @@ set(OPENAL_ROOT "${CMAKE_SOURCE_DIR}/third_party/openal-soft")
 add_library(WINPLAY SHARED
     src/media/winplay_shim.c
     src/media/winplay.def
+    src/common/bw_dll_version.rc
 )
 set_target_properties(WINPLAY PROPERTIES
     PREFIX ""
@@ -29,6 +30,7 @@ target_link_options(WINPLAY PRIVATE -static-libgcc -Wl,--enable-stdcall-fixup)
 add_library(WINSTR SHARED
     src/media/winstr_shim.c
     src/media/winstr.def
+    src/common/bw_dll_version.rc
 )
 set_target_properties(WINSTR PROPERTIES
     PREFIX ""
@@ -48,6 +50,7 @@ add_library(BWD3D16R SHARED
     src/renderer/gl_capture.c
     src/ui/skirmish_ui.c
     src/renderer/bwd3d16r.def
+    src/common/bw_dll_version.rc
 )
 set_target_properties(BWD3D16R PROPERTIES
     PREFIX ""
@@ -80,6 +83,7 @@ add_library(bw_mp_core SHARED
     src/common/bw_config.c
     src/common/bw_crash.c
     src/core/bw_mp_core.def
+    src/common/bw_dll_version.rc
 )
 set_target_properties(bw_mp_core PROPERTIES
     PREFIX ""

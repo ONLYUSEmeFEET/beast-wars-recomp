@@ -157,35 +157,81 @@ static void hook_create_window_iat(void) {
     }
 }
 
-static void load_shared_config(void) {
-    bw_config_defaults(&s_cfg);
-    DWORD pid = GetCurrentProcessId();
-    char shm_name[128], evt_name[128];
-    snprintf(shm_name, sizeof(shm_name), "Local\\BW_Recomp_Config_%lu", (unsigned long)pid);
-    snprintf(evt_name, sizeof(evt_name), "Local\\BW_Recomp_Ready_%lu", (unsigned long)pid);
-
-    HANDLE hmap = OpenFileMappingA(FILE_MAP_READ, FALSE, shm_name);
-    if (hmap) {
-        const BwRuntimeConfig* view = (const BwRuntimeConfig*)MapViewOfFile(hmap, FILE_MAP_READ, 0, 0, sizeof(BwRuntimeConfig));
-        if (view && view->magic == BW_CONFIG_MAGIC &&
-            view->version == BW_CONFIG_VERSION &&
-            view->struct_size == sizeof(BwRuntimeConfig)) {
-            s_cfg = *view;
-        }
-        if (view) UnmapViewOfFile(view);
-        CloseHandle(hmap);
+static int patch_exact_local(uintptr_t va, const uint8_t* expected,
+                             const uint8_t* replacement, size_t len, const char* label) {
+    const uint8_t* cur = (const uint8_t*)va;
+    if (memcmp(cur, expected, len) != 0) {
+        BwCore_Log("[WIN11 FAIL] %s at VA 0x%08X (got %02X %02X, exp %02X %02X)\n",
+                   label, (unsigned)va, cur[0], len > 1 ? cur[1] : 0, expected[0], len > 1 ? expected[1] : 0);
+        return 0;
     }
-    HANDLE hevt = OpenEventA(EVENT_MODIFY_STATE, FALSE, evt_name);
-    if (hevt) {
-        SetEvent(hevt);
-        CloseHandle(hevt);
+    DWORD old_prot = 0;
+    if (!VirtualProtect((LPVOID)va, len, PAGE_EXECUTE_READWRITE, &old_prot)) {
+        return 0;
+    }
+    memcpy((void*)va, replacement, len);
+    DWORD dummy = 0;
+    VirtualProtect((LPVOID)va, len, old_prot, &dummy);
+    FlushInstructionCache(GetCurrentProcess(), (LPCVOID)va, len);
+    BwCore_Log("[WIN11 OK] %s at VA 0x%08X (%u bytes)\n", label, (unsigned)va, (unsigned)len);
+    return 1;
+}
+
+static void apply_win11_patches_local(void) {
+    /* 1. HKLM -> HKCU (0x004843d7, Raw 0x0837d7): 02 -> 01 */
+    const uint8_t e1[1] = { 0x02 }, p1[1] = { 0x01 };
+    patch_exact_local(0x004843d7u, e1, p1, 1, "HKLM->HKCU");
+
+    /* 2. Win95 dwPlatformId check (0x0048ade1..0x0048adf0, Raw 0x08a1e1..0x08a1f0) */
+    const uint8_t e2[16] = {
+        0x8b, 0x44, 0x24, 0x44, 0x85, 0xc0, 0x0f, 0x84,
+        0x52, 0x01, 0x00, 0x00, 0x83, 0xf8, 0x01, 0x74
+    };
+    const uint8_t p2[16] = {
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0xeb
+    };
+    patch_exact_local(0x0048ade1u, e2, p2, 16, "Win95 dwPlatformId");
+
+    /* 3. Win32Shutdown ShowCursor hang (0x0048afbd, Raw 0x08a3bd): 7c f8 -> 90 90 */
+    const uint8_t e3[2] = { 0x7c, 0xf8 }, p3[2] = { 0x90, 0x90 };
+    patch_exact_local(0x0048afbdu, e3, p3, 2, "Win32Shutdown ShowCursor");
+
+    /* 4-6. WndProc ShowCursor hangs (0x0048b158, 0x0048b190, 0x0048b235): 0f 84 -> 90 e9 */
+    const uint8_t e4[2] = { 0x0f, 0x84 }, p4[2] = { 0x90, 0xe9 };
+    patch_exact_local(0x0048b158u, e4, p4, 2, "WndProc ShowCursor 1");
+    patch_exact_local(0x0048b190u, e4, p4, 2, "WndProc ShowCursor 2");
+    patch_exact_local(0x0048b235u, e4, p4, 2, "WndProc ShowCursor 3");
+
+    /* 7. Multi-instance ERROR_ALREADY_EXISTS branch (0x0048ae38, Raw 0x08a238): 75 0c -> eb 0c */
+    const uint8_t e7[2] = { 0x75, 0x0c }, p7[2] = { 0xeb, 0x0c };
+    patch_exact_local(0x0048ae38u, e7, p7, 2, "Multi-Instance Semaphore");
+}
+
+static void load_launch_config(void) {
+    bw_config_defaults(&s_cfg);
+    char cfg_path[600];
+    cfg_path[0] = '\0';
+    DWORD n = GetEnvironmentVariableA("BW_RECOMP_CFG", cfg_path, (DWORD)sizeof(cfg_path));
+    if (n > 0 && n < sizeof(cfg_path)) {
+        FILE* f = fopen(cfg_path, "rb");
+        if (f) {
+            BwRuntimeConfig tmp;
+            if (fread(&tmp, 1, sizeof(tmp), f) == sizeof(tmp) &&
+                tmp.magic == BW_CONFIG_MAGIC &&
+                tmp.version == BW_CONFIG_VERSION &&
+                tmp.struct_size == sizeof(BwRuntimeConfig)) {
+                s_cfg = tmp;
+            }
+            fclose(f);
+        }
     }
 }
 
 BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hinst);
-        load_shared_config();
+        load_launch_config();
 
         char log_path[600];
         if (s_cfg.runtime_dir[0]) {
@@ -202,6 +248,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
                    s_cfg.video_mode == BW_VIDEO_WINDOWED ? "windowed" : "borderless",
                    s_cfg.cli_multi_instance, s_cfg.cli_pad, s_cfg.cli_mute_bgm);
 
+        apply_win11_patches_local();
         hook_create_window_iat();
         bw_cdda_init_hook();
         bw_input_install_hooks();

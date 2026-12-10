@@ -152,67 +152,7 @@ static int write_hkcu_renderer_core(void) {
     return rc == ERROR_SUCCESS;
 }
 
-static int patch_exact(HANDLE hproc, uintptr_t va, const uint8_t* expected,
-                       const uint8_t* replacement, size_t len, const char* label) {
-    uint8_t cur[32];
-    if (len > sizeof(cur)) return 0;
-    SIZE_T nread = 0;
-    if (!ReadProcessMemory(hproc, (LPCVOID)va, cur, len, &nread) || nread != len) {
-        return 0;
-    }
-    if (memcmp(cur, expected, len) != 0) {
-        llog("[PATCH FAIL] %s at VA 0x%08X (got %02X %02X, exp %02X %02X)\n",
-             label, (unsigned)va, cur[0], len > 1 ? cur[1] : 0, expected[0], len > 1 ? expected[1] : 0);
-        return 0;
-    }
-    DWORD old_prot = 0;
-    if (!VirtualProtectEx(hproc, (LPVOID)va, len, PAGE_EXECUTE_READWRITE, &old_prot)) {
-        llog("[PATCH FAIL] VirtualProtectEx %s err=%lu\n", label, (unsigned long)GetLastError());
-        return 0;
-    }
-    SIZE_T nwritten = 0;
-    BOOL ok = WriteProcessMemory(hproc, (LPVOID)va, replacement, len, &nwritten);
-    DWORD dummy = 0;
-    VirtualProtectEx(hproc, (LPVOID)va, len, old_prot, &dummy);
-    FlushInstructionCache(hproc, (LPCVOID)va, len);
-    llog("[PATCH OK] %s at VA 0x%08X (%u bytes)\n", label, (unsigned)va, (unsigned)len);
-    return (ok && nwritten == len) ? 1 : 0;
-}
-
-static int apply_win11_patches(HANDLE hproc) {
-    /* 1. HKLM -> HKCU (0x004843d7, Raw 0x0837d7): 02 -> 01 */
-    const uint8_t e1[1] = { 0x02 }, p1[1] = { 0x01 };
-    if (!patch_exact(hproc, 0x004843d7, e1, p1, 1, "HKLM->HKCU")) return 0;
-
-    /* 2. Win95 dwPlatformId check (0x0048ade1..0x0048adf0, Raw 0x08a1e1..0x08a1f0) */
-    const uint8_t e2[16] = {
-        0x8b, 0x44, 0x24, 0x44, 0x85, 0xc0, 0x0f, 0x84,
-        0x52, 0x01, 0x00, 0x00, 0x83, 0xf8, 0x01, 0x74
-    };
-    const uint8_t p2[16] = {
-        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
-        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0xeb
-    };
-    if (!patch_exact(hproc, 0x0048ade1, e2, p2, 16, "Win95 dwPlatformId")) return 0;
-
-    /* 3. Win32Shutdown ShowCursor hang (0x0048afbd, Raw 0x08a3bd): 7c f8 -> 90 90 */
-    const uint8_t e3[2] = { 0x7c, 0xf8 }, p3[2] = { 0x90, 0x90 };
-    if (!patch_exact(hproc, 0x0048afbd, e3, p3, 2, "Win32Shutdown ShowCursor")) return 0;
-
-    /* 4-6. WndProc ShowCursor hangs (0x0048b158, 0x0048b190, 0x0048b235): 0f 84 -> 90 e9 */
-    const uint8_t e4[2] = { 0x0f, 0x84 }, p4[2] = { 0x90, 0xe9 };
-    if (!patch_exact(hproc, 0x0048b158, e4, p4, 2, "WndProc ShowCursor 1")) return 0;
-    if (!patch_exact(hproc, 0x0048b190, e4, p4, 2, "WndProc ShowCursor 2")) return 0;
-    if (!patch_exact(hproc, 0x0048b235, e4, p4, 2, "WndProc ShowCursor 3")) return 0;
-
-    /* 7. Multi-instance ERROR_ALREADY_EXISTS branch (0x0048ae38, Raw 0x08a238): 75 0c -> eb 0c */
-    const uint8_t e7[2] = { 0x75, 0x0c }, p7[2] = { 0xeb, 0x0c };
-    if (!patch_exact(hproc, 0x0048ae38, e7, p7, 2, "Multi-Instance Semaphore")) return 0;
-
-    return 1;
-}
-
-/* Clean PE-loader chaining via WINPLAY.DLL -> bw_mp_core.dll (no remote thread needed) */
+/* Clean PE-loader chaining via WINPLAY.DLL -> bw_mp_core.dll (zero cross-process memory APIs!) */
 
 int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
     (void)hinst; (void)hprev; (void)cmdline; (void)show;
@@ -419,6 +359,19 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
         return 6;
     }
 
+    /* Pass runtime config via a clean per-launch temp file + environment variable (zero cross-process APIs) */
+    char launch_cfg_path[640];
+    snprintf(launch_cfg_path, sizeof(launch_cfg_path), "%s\\bw_launch_%lu.cfg",
+             cfg.runtime_dir, (unsigned long)GetCurrentProcessId());
+    {
+        FILE* cf = fopen(launch_cfg_path, "wb");
+        if (cf) {
+            fwrite(&cfg, 1, sizeof(cfg), cf);
+            fclose(cf);
+        }
+    }
+    SetEnvironmentVariableA("BW_RECOMP_CFG", launch_cfg_path);
+
     STARTUPINFOA si;
     PROCESS_INFORMATION pi;
     memset(&si, 0, sizeof(si));
@@ -426,52 +379,22 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
     si.cb = sizeof(si);
 
     if (!CreateProcessA(dst_exe, NULL, NULL, NULL, FALSE,
-                        CREATE_SUSPENDED, NULL, cfg.runtime_dir, &si, &pi)) {
+                        0, NULL, cfg.runtime_dir, &si, &pi)) {
+        DeleteFileA(launch_cfg_path);
         MessageBoxA(NULL, "Failed to launch staged BW.EXE.",
                     "Beast Wars Revival Launcher", MB_ICONERROR | MB_OK);
         return 7;
     }
 
-    /* Apply guarded Win11 + multi-instance patches */
-    llog("[Launcher] Created suspended BW.EXE PID=%lu\n", (unsigned long)pi.dwProcessId);
-    if (!apply_win11_patches(pi.hProcess)) {
-        TerminateProcess(pi.hProcess, 10);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        show_err("BW.EXE byte verification failed (unsupported revision).");
-        if (s_llog) fclose(s_llog);
-        return 8;
-    }
-
-    /* Per-PID shared memory & ready event for bw_mp_core.dll */
-    char shm_name[128], evt_name[128];
-    snprintf(shm_name, sizeof(shm_name), "Local\\BW_Recomp_Config_%lu", (unsigned long)pi.dwProcessId);
-    snprintf(evt_name, sizeof(evt_name), "Local\\BW_Recomp_Ready_%lu", (unsigned long)pi.dwProcessId);
-
-    HANDLE hmap = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE,
-                                     0, (DWORD)sizeof(BwRuntimeConfig), shm_name);
-    HANDLE hevt = CreateEventA(NULL, TRUE, FALSE, evt_name);
-    if (hmap) {
-        void* view = MapViewOfFile(hmap, FILE_MAP_WRITE, 0, 0, sizeof(BwRuntimeConfig));
-        if (view) {
-            memcpy(view, &cfg, sizeof(BwRuntimeConfig));
-            UnmapViewOfFile(view);
-        }
-    }
-
-    llog("[Launcher] Resuming main thread (Windows PE loader -> WINPLAY.DLL -> bw_mp_core.dll -> BW.EXE)...\n");
-    ResumeThread(pi.hThread);
-
-    DWORD wait_rdy = hevt ? WaitForSingleObject(hevt, 5000) : WAIT_OBJECT_0;
-    llog("[Launcher] Ready event wait=%lu\n", (unsigned long)wait_rdy);
+    llog("[Launcher] Launched BW.EXE PID=%lu (native PE load -> WINPLAY.DLL -> bw_mp_core.dll)\n",
+         (unsigned long)pi.dwProcessId);
 
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD exit_code = 0;
     GetExitCodeProcess(pi.hProcess, &exit_code);
+    DeleteFileA(launch_cfg_path);
     llog("[Launcher] BW.EXE exited with code %lu\n", (unsigned long)exit_code);
 
-    if (hevt) CloseHandle(hevt);
-    if (hmap) CloseHandle(hmap);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     if (s_llog) fclose(s_llog);

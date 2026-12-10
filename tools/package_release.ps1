@@ -1,7 +1,7 @@
 # Packages a clean, asset-free Windows x86 release zip for GitHub Releases & RecompLauncher.
 # Contains ZERO copyrighted retail game assets and ZERO user beastwars.ini configs.
 param(
-    [string]$Version = "v1.0.0"
+    [string]$Version = "0.1.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -58,7 +58,7 @@ foreach ($f in $stagedFiles) {
     }
 }
 
-# Verify bw_mp_core.dll static imports strictly KERNEL32.dll + msvcrt.dll (DllMain loader-lock hygiene)
+# Verify bw_mp_core.dll static imports strictly KERNEL32.dll + msvcrt/UCRT & run VirusTotal Hygiene Gate
 $objdump = Join-Path $root "third_party\mingw32\bin\objdump.exe"
 if (-not (Test-Path $objdump)) {
     $odCmd = Get-Command objdump.exe -ErrorAction SilentlyContinue
@@ -72,6 +72,30 @@ if ($objdump) {
             throw "DLL HYGIENE FAILED: unexpected static import in bw_mp_core.dll: $imp"
         }
     }
+
+    # VirusTotal / AV Heuristic Hygiene Gate across ALL custom binaries:
+    #   1. Zero cross-process injection / process-hollowing APIs
+    #   2. Embedded VERSIONINFO resource (.rsrc) present on every custom binary
+    $forbiddenApis = @(
+        "WriteProcessMemory", "ReadProcessMemory", "VirtualAllocEx", "VirtualProtectEx",
+        "CreateRemoteThread", "NtUnmapViewOfSection", "QueueUserAPC", "SetThreadContext",
+        "ResumeThread", "OpenProcess"
+    )
+    $customBins = @("bw_launcher.exe", "BWD3D16R.DLL", "bw_mp_core.dll", "WINPLAY.DLL", "WINSTR.DLL")
+    foreach ($bin in $customBins) {
+        $bp = Join-Path $stage $bin
+        $peDump = (& $objdump -p $bp) -join "`n"
+        foreach ($api in $forbiddenApis) {
+            if ($peDump -match "\b$api\b") {
+                throw "VT HYGIENE FAILED: $bin imports AV-flagged cross-process API '$api'!"
+            }
+        }
+        $verInfo = (Get-Item $bp).VersionInfo
+        if (-not $verInfo.FileVersion) {
+            throw "VT HYGIENE FAILED: $bin is missing VERSIONINFO metadata!"
+        }
+    }
+    Write-Host "VT Hygiene Gate PASSED: 0 cross-process APIs, VERSIONINFO verified on all 5 binaries."
 }
 
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -CompressionLevel Optimal
