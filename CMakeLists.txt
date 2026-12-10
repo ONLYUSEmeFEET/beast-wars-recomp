@@ -72,6 +72,9 @@ add_library(bw_mp_core SHARED
     src/ps1/ps1_disc.c
     src/ps1/ps1_xa_audio.c
     src/media/bw_fmv.c
+    src/mods/bw_mod_manager.c
+    src/mods/bw_mod_audio.c
+    src/mods/bw_mod_mwd.c
     src/bots/bot_session.c
     src/bots/bot_nav.c
     src/bots/bot_brain.c

@@ -3,6 +3,8 @@
 #include "bots/bw_bots.h"
 #include "net/bw_net.h"
 #include "ps1/ps1_disc.h"
+#include "mods/bw_mod_manager.h"
+#include "mods/bw_mod_audio.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -150,6 +152,13 @@ static void sync_from_config(void) {
     s_st.default_bot_diff  = cfg->default_bot_diff;
     s_st.god_mode          = g_bw_hud.dbg_god_mode;
     s_st.dbg_hud_open      = g_bw_hud.dbg_hud_open;
+    s_st.mod_pack_count    = bw_mods_get_pack_count();
+    snprintf(s_st.mod_pack_label, sizeof(s_st.mod_pack_label), "%s",
+             bw_mods_get_pack_display_name(bw_mods_get_active_index()));
+    s_st.mod_audio_enabled    = cfg->mod_audio_enabled;
+    s_st.mod_textures_enabled = cfg->mod_textures_enabled;
+    s_st.mod_mwd_enabled      = cfg->mod_mwd_enabled;
+    s_st.mod_dump_textures    = cfg->mod_dump_textures;
     s_st.cdda_tracks       = bw_cdda_get_track_count();
     s_st.in_game_3d        = (*(volatile int16_t*)0x00508c8cu == 2) ? 1 : 0;
     ensure_u32();
@@ -201,12 +210,13 @@ static int find_res_preset_idx(int w, int h) {
 static int get_row_count(int mode, int gp_tab, int ctrl_tab) {
     switch (mode) {
         case BW_UI_PAUSE:    return 4; /* Resume, Options, Return to Title, Quit */
-        case BW_UI_HUB:      return 6; /* Display, Graphics FX, Audio, Controls, Gameplay & Cheats, Back */
+        case BW_UI_HUB:      return 7; /* Display, Graphics FX, Audio, Controls, Gameplay & Cheats, Mods, Back */
         case BW_UI_DISPLAY:  return 12; /* Mode, Res, Monitor, VSync, Filter, Aspect, HUD Layout, FPS, Fog, PS1 HUD, Reset, Back */
         case BW_UI_GFX_FX:   return 6; /* MSAA, Bloom, Dynamic Lights, Anisotropic Filter, Reset, Back */
         case BW_UI_AUDIO:    return 4; /* Music Vol, SFX Vol, Audio Source, Back */
         case BW_UI_CONTROLS: return (ctrl_tab == 0) ? 6 : (BW_ACTION_COUNT + 2); /* Tab 0: 4 + Reset + Back; Tab 1: 12 binds + Reset + Back */
         case BW_UI_GAMEPLAY: return 7; /* Tab 0: 6 + Back; Tab 1: 6 cheats + Back */
+        case BW_UI_MODS:     return 7; /* Active Pack, Audio, Textures, Models, Dump Voices, Dump Textures, Back */
         default:             return 0;
     }
 }
@@ -332,7 +342,45 @@ static void adjust_or_activate(int row, int dir, int activated) {
         else if (row == 2) { s_st.mode = BW_UI_AUDIO;    s_st.cursor = 0; sync_from_config(); }
         else if (row == 3) { s_st.mode = BW_UI_CONTROLS; s_st.cursor = 0; sync_from_config(); }
         else if (row == 4) { s_st.mode = BW_UI_GAMEPLAY; s_st.cursor = 0; sync_from_config(); }
+        else if (row == 5) { bw_mods_rescan(); s_st.mode = BW_UI_MODS; s_st.cursor = 0; sync_from_config(); }
         else               { go_back(); }
+        return;
+    }
+
+    if (s_st.mode == BW_UI_MODS) {
+        int step = (dir != 0) ? dir : (activated ? 1 : 0);
+        if (step == 0) return;
+        if (row == 0) {
+            int total = bw_mods_get_pack_count() + 1;
+            int next = (bw_mods_get_active_index() + step + total) % total;
+            bw_mods_set_active_index(next);
+            bw_mod_audio_reload_pack();
+            commit_config_persist(cfg, 1);
+            char msg[80];
+            snprintf(msg, sizeof(msg), "MOD PACK: %s", bw_mods_get_pack_display_name(next));
+            show_toast(msg);
+        } else if (row == 1) {
+            cfg->mod_audio_enabled = !cfg->mod_audio_enabled;
+            bw_mod_audio_reload_pack();
+            commit_config_persist(cfg, 0);
+        } else if (row == 2) {
+            cfg->mod_textures_enabled = !cfg->mod_textures_enabled;
+            commit_config_persist(cfg, 1);
+        } else if (row == 3) {
+            cfg->mod_mwd_enabled = !cfg->mod_mwd_enabled;
+            commit_config_persist(cfg, 0);
+        } else if (row == 4 && activated) {
+            int n = bw_mod_audio_dump_stock_sfx();
+            char msg[80];
+            snprintf(msg, sizeof(msg), n > 0 ? "EXPORTED %d STOCK WAV FILES" : "LOAD INTO GAME TO DUMP SFX", n);
+            show_toast(msg);
+        } else if (row == 5) {
+            cfg->mod_dump_textures = !cfg->mod_dump_textures;
+            commit_config_persist(cfg, 1);
+            show_toast(cfg->mod_dump_textures ? "DUMPING TEXTURES TO mods/_dumped_textures" : "TEXTURE DUMP OFF");
+        } else if (row == 6 && activated) {
+            go_back();
+        }
         return;
     }
 

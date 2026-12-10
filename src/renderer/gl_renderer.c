@@ -318,6 +318,9 @@ static void sync_live_display_settings(void) {
     if (!first_apply && s_hwnd && !s_cfg->cli_video_override) {
         apply_window_style_initial(s_hwnd);
     }
+    if (!first_apply) {
+        bw_tex_mark_all_dirty();
+    }
     if (!s_wglSwapIntervalEXT) {
         s_wglSwapIntervalEXT = (PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT");
     }

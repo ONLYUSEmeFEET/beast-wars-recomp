@@ -265,6 +265,12 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
             snprintf(cfg.cli_telemetry_out, sizeof(cfg.cli_telemetry_out), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--ps1-disc") == 0 && i + 1 < argc) {
             snprintf(cfg.ps1_disc, sizeof(cfg.ps1_disc), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--mod") == 0 && i + 1 < argc) {
+            snprintf(cfg.active_mod_pack, sizeof(cfg.active_mod_pack), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--dump-textures") == 0) {
+            cfg.mod_dump_textures = 1;
+        } else if (strcmp(argv[i], "--log-sfx") == 0) {
+            cfg.mod_log_sfx = 1;
         } else if (strcmp(argv[i], "--audio-source") == 0 && i + 1 < argc) {
             const char* a = argv[++i];
             if (_stricmp(a, "cdda") == 0) cfg.audio_source = BW_AUDIO_PC_CDDA;
@@ -285,6 +291,7 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
 
     /* Store full path to bw_launcher.exe so LAUNCH 2ND SCREEN works from runtime/ CWD */
     GetModuleFileNameA(NULL, cfg.launcher_path, sizeof(cfg.launcher_path));
+    snprintf(cfg.mods_root, sizeof(cfg.mods_root), "%s\\mods", exe_dir);
 
     /* Idempotent writable runtime staging directory (<exe_dir>\runtime) */
     snprintf(cfg.runtime_dir, sizeof(cfg.runtime_dir), "%s\\runtime", exe_dir);

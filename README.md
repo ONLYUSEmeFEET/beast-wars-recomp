@@ -1,10 +1,10 @@
-# Beast Wars: Transformers (1998 PC) – Windows 11 Revival & Recomp (`v0.2.0`)
+# Beast Wars: Transformers (1998 PC) – Windows 11 Revival & Recomp (`v0.3.0`)
 
 **True Hor+ Widescreen • 60 FPS Interpolation • OpenGL Graphics FX • Offline 4-Player Bot Skirmish • Winsock2 LAN & Online Multiplayer • PC CD-DA & PS1 Disc Media Support**
 
 A native Windows 11 modernization and multiplayer revival of **Beast Wars: Transformers** (Millennium Interactive / SCE Cambridge Studio / Hasbro Interactive, 1998 PC), powered by a custom OpenGL renderer (`BWD3D16R.DLL`), OpenAL-soft Redbook/PS1 audio & Escape 130/MDEC FMV shims, SDL2 Dual-Analog & modern WASD/mouse-look input, tactical Arena Bot AI, and a non-blocking Winsock2 TCP+UDP replacement for the original DirectPlay / MSN Gaming Zone multiplayer stack.
 
-> **Early Feedback Release (`v0.2.0`):** Now supports direct **PC disc image auto-extraction** (`.cue`/`.bin`, `.iso`, `.mdf`/`.mds`) with automatic Redbook CD-DA music & `.RPL` FMVs, plus `Beast_Wars_fix` `BW.EXE` compatibility, alongside Single-Player Campaign, Rescue Missions, Offline Bot Skirmish, LAN/Online Multiplayer, and the Graphics FX suite.
+> **Early Feedback Release (`v0.3.0`):** Adds the **Multi-Pack Mod Manager (`Options -> Mods`)** supporting custom voiceovers/SFX (`.wav`/`.ogg` + stock voice dumper), custom music tracks, HD PNG texture packs (+ texture dumper), and FrogLord-exported `BEASTRES.MWD` 3D model overrides (`.xar`/`.xmr`/`.vlo`), plus direct **PC disc image auto-extraction** (`.cue`/`.bin`, `.iso`, `.mdf`/`.mds`) and `Beast_Wars_fix` `BW.EXE` compatibility.
 >
 > **Legal Notice:** This repository and its releases contain **zero copyrighted game assets or retail binaries**. You **must** supply your own legally owned copy of the retail **1998 Windows PC release of Beast Wars: Transformers** (see [Supported Retail Builds](#supported-retail-builds) below).
 
@@ -59,6 +59,7 @@ To play this build, you need the following legally owned game files:
 - **Full Single-Player Campaign & Rescue Missions** – All 27 Maximal & Predacon campaign stages, all 4 Flying Rescue Missions (Primal, Airazor, Waspinator, Terrorsaur), working `SAVES` persistence, optional **No Energon Drain**, and **Unlock Missions / Unlock Fighters** cheats in `Options -> Gameplay -> Cheats`.
 - **Modern Controls & Accessibility** – Modern WASD + Mouse-Look, Classic 1998 controls, full **12-action Keybind remapping** with human-readable key names, SDL2 Dual-Analog Gamepad support, and Windows On-Screen Keyboard (`osk.exe`) compatibility.
 - **Audio & Cutscenes** – OpenAL-soft PC Redbook CD-DA + PS1 XA-ADPCM soundtrack playback, plus pure C99 PC Escape 130 `.RPL` and PS1 MDEC `.STR` FMV playback (skippable anytime).
+- **Multi-Pack Mod Manager (`Options -> Mods`)** – Drop mod packs into `mods/<pack_name>/` (`mod.ini`, `audio/sfx_XXXX.{wav,ogg}` or `voices.ini` aliases for custom US/JP cartoon voiceovers, `music/track_XX.{wav,ogg}`, `textures/page_XXXXXXXX.png` for arbitrary-resolution HD textures, and `mwd/XXXX.{xar,xmr,vlo}` for FrogLord-exported 3D models), with built-in **Dump Stock Voices** (`.wav`) and **Dump Textures** (`.png`) tools.
 
 ---
 

@@ -388,6 +388,7 @@ static void render_settings_menu(const BwSettingsMenuState* st) {
     else if (st->mode == BW_UI_AUDIO)    title = "AUDIO";
     else if (st->mode == BW_UI_CONTROLS) title = "CONTROLS";
     else if (st->mode == BW_UI_GAMEPLAY) title = "GAMEPLAY";
+    else if (st->mode == BW_UI_MODS)     title = "MODS";
     draw_text_center(px + pw * 0.5f, py + 12.0f, 2.1f, title, 1.00f, 0.90f, 0.34f, 1.0f);
 
     /* Sub-tab pills on Controls and Gameplay: Y=[82..106] */
@@ -432,13 +433,14 @@ static void render_settings_menu(const BwSettingsMenuState* st) {
         snprintf(labels[3], 48, "EXIT GAME");  centered[3] = 1;
     } else if (st->mode == BW_UI_HUB) {
         int fx_on = (st->gfx_msaa > 0) + (st->gfx_bloom > 0) + (st->gfx_lights > 0) + (st->gfx_aniso > 0);
-        row_count = 6;
+        row_count = 7;
         snprintf(labels[0], 48, "VIDEO");    snprintf(values[0], 48, "%d X %d", st->width, st->height);
         snprintf(labels[1], 48, "GRAPHICS"); snprintf(values[1], 48, fx_on ? "%d ACTIVE" : "CLASSIC", fx_on);
         snprintf(labels[2], 48, "AUDIO");    snprintf(values[2], 48, "MUS %d%% / SFX %d%%", st->bgm_volume, st->sfx_volume);
         snprintf(labels[3], 48, "CONTROLS"); snprintf(values[3], 48, "%s", st->modern_controls ? "MODERN" : "CLASSIC");
         snprintf(labels[4], 48, "GAMEPLAY"); snprintf(values[4], 48, "GENERAL / CHEATS");
-        snprintf(labels[5], 48, "BACK");     centered[5] = 1;
+        snprintf(labels[5], 48, "MODS");     snprintf(values[5], 48, "%s", st->mod_pack_label[0] ? st->mod_pack_label : "STOCK (OFF)");
+        snprintf(labels[6], 48, "BACK");     centered[6] = 1;
     } else if (st->mode == BW_UI_DISPLAY) {
         static const char* const k_asps[3] = { "4:3", "16:9 WIDE", "STRETCH" };
         static const char* const k_fps[2]  = { "30 FPS", "60 FPS" };
@@ -522,6 +524,15 @@ static void render_settings_menu(const BwSettingsMenuState* st) {
             snprintf(labels[5], 48, "DEBUG INFO");      snprintf(values[5], 48, "< %s >", st->dbg_hud_open ? "ON" : "OFF");
             snprintf(labels[6], 48, "BACK");            centered[6] = 1;
         }
+    } else if (st->mode == BW_UI_MODS) {
+        row_count = 7;
+        snprintf(labels[0], 48, "ACTIVE PACK");       snprintf(values[0], 48, "< %s >", st->mod_pack_label[0] ? st->mod_pack_label : "STOCK (OFF)");
+        snprintf(labels[1], 48, "CUSTOM AUDIO");      snprintf(values[1], 48, "< %s >", st->mod_audio_enabled ? "ON" : "OFF");
+        snprintf(labels[2], 48, "CUSTOM TEXTURES");   snprintf(values[2], 48, "< %s >", st->mod_textures_enabled ? "ON" : "OFF");
+        snprintf(labels[3], 48, "CUSTOM MODELS");     snprintf(values[3], 48, "< %s >", st->mod_mwd_enabled ? "ON" : "OFF");
+        snprintf(labels[4], 48, "DUMP STOCK VOICES"); snprintf(values[4], 48, "EXPORT WAV");
+        snprintf(labels[5], 48, "DUMP TEXTURES");     snprintf(values[5], 48, "< %s >", st->mod_dump_textures ? "ON" : "OFF");
+        snprintf(labels[6], 48, "BACK");              centered[6] = 1;
     }
 
     int has_tabs = (st->mode == BW_UI_GAMEPLAY || st->mode == BW_UI_CONTROLS) ? 1 : 0;
@@ -586,6 +597,10 @@ static void render_settings_menu(const BwSettingsMenuState* st) {
         desc = desc_buf;
     } else if (st->mode == BW_UI_CONTROLS && st->ctrl_tab == 0) {
         desc = "ON-SCREEN KEYBOARD SAFE (RAW-MOUSE TURN DISABLED)";
+    } else if (st->mode == BW_UI_MODS) {
+        snprintf(desc_buf, sizeof(desc_buf), "PACKS IN mods/: %d   |   PUT WAV/OGG/PNG/XAR IN mods/<pack>/",
+                 st->mod_pack_count);
+        desc = desc_buf;
     }
     if (desc) {
         draw_text_center(px + pw * 0.5f, py + ph - 43.0f, 1.05f, desc, 0.62f, 0.88f, 0.74f, 1.0f);

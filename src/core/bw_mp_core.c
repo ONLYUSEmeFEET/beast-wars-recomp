@@ -8,6 +8,9 @@
 #include "ui/settings_menu.h"
 #include "common/bw_crash.h"
 #include "media/bw_fmv.h"
+#include "mods/bw_mod_manager.h"
+#include "mods/bw_mod_audio.h"
+#include "mods/bw_mod_mwd.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -269,6 +272,9 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
         bw_cdda_init_hook();
         bw_input_install_hooks();
         bw_bots_install_hooks();
+        bw_mods_init();
+        bw_mod_audio_install_hooks();
+        bw_mod_mwd_install_hooks();
     } else if (reason == DLL_PROCESS_DETACH) {
         /* Guard teardown when process is terminating (reserved != NULL) */
         if (reserved == NULL) {

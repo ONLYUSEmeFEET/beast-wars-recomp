@@ -15,7 +15,8 @@ typedef enum BwSettingsUiMode {
     BW_UI_GFX_FX,
     BW_UI_AUDIO,
     BW_UI_CONTROLS,
-    BW_UI_GAMEPLAY
+    BW_UI_GAMEPLAY,
+    BW_UI_MODS
 } BwSettingsUiMode;
 
 /* Shared POD state exposed from bw_mp_core.dll to BWD3D16R.DLL for rendering */
@@ -70,6 +71,14 @@ typedef struct BwSettingsMenuState {
 
     int32_t god_mode;
     int32_t dbg_hud_open;
+
+    /* [Mods] mirror */
+    char    mod_pack_label[48];
+    int32_t mod_pack_count;
+    int32_t mod_audio_enabled;
+    int32_t mod_textures_enabled;
+    int32_t mod_mwd_enabled;
+    int32_t mod_dump_textures;
 
     /* Virtual 640x480 mouse cursor position for hover/click feedback */
     float   mouse_x;

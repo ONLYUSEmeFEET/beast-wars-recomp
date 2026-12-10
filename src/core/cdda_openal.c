@@ -8,6 +8,8 @@
 #include "core/bw_mp_core.h"
 #include "ps1/ps1_disc.h"
 #include "ps1/ps1_xa_audio.h"
+#include "mods/bw_mod_manager.h"
+#include "mods/bw_mod_audio.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -328,6 +330,11 @@ static int ensure_openal(void) {
     return 1;
 }
 
+HMODULE bw_cdda_ensure_openal_mod(void) {
+    if (!ensure_openal()) return NULL;
+    return s_oal_mod;
+}
+
 static void play_track(int track) {
     const BwRuntimeConfig* cfg = BwCore_GetConfig();
     if (!cfg) return;
@@ -339,6 +346,33 @@ static void play_track(int track) {
     }
     parse_cue_once();
     probe_ps1_disc_once();
+
+    /* Check active mod pack music override first (mods/<pack>/music/track_XX.{wav,ogg}) */
+    char mod_track_path[600] = "";
+    if (bw_mods_resolve_music_track(track, mod_track_path, sizeof(mod_track_path))) {
+        if (!ensure_openal()) return;
+        int16_t* pcm = NULL;
+        size_t frames = 0;
+        int ch = 0, rate = 0;
+        if (bw_mod_audio_decode_file(mod_track_path, &pcm, &frames, &ch, &rate) && pcm && frames > 0) {
+            p_alSourceStop(s_al_src);
+            p_alSourcei(s_al_src, AL_BUFFER, 0);
+            p_alBufferData(s_al_buf, (ch == 2) ? AL_FORMAT_STEREO16 : AL_FORMAT_MONO16,
+                           pcm, (int)(frames * (size_t)ch * sizeof(int16_t)), rate);
+            p_alSourcei(s_al_src, AL_BUFFER, (int)s_al_buf);
+            p_alSourcei(s_al_src, AL_LOOPING, 1);
+            p_alSourcef(s_al_src, AL_GAIN, (float)s_bgm_volume / 100.0f);
+            p_alSourcePlay(s_al_src);
+            s_loaded_buf_track = track;
+            s_loaded_buf_source = 2;
+            s_playing = 1;
+            BwCore_Log("[Mods-Music] Playing track %d <- %s (%d Hz, %dch, vol=%d%%)\n",
+                       track, mod_track_path, rate, ch, s_bgm_volume);
+            free(pcm);
+            return;
+        }
+    }
+
     int has_cdda = (track >= 2 && track < 32 && s_tracks[track].valid && s_bin_path[0]) ? 1 : 0;
     int has_xa   = s_ps1_disc.loaded ? 1 : 0;
     int use_xa   = 0;
@@ -579,6 +613,7 @@ void bw_cdda_init_hook(void) {
 }
 
 void bw_cdda_shutdown(void) {
+    bw_mod_audio_shutdown();
     if (s_al_ctx) {
         if (p_alSourceStop) p_alSourceStop(s_al_src);
         if (p_alDeleteSources && s_al_src) p_alDeleteSources(1, &s_al_src);

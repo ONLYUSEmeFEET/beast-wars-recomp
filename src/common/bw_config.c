@@ -79,6 +79,12 @@ void bw_config_defaults(BwRuntimeConfig* cfg) {
     cfg->default_bot_count = 3;
     cfg->default_bot_diff  = BW_DIFF_NORMAL;
     cfg->language          = 2;
+    cfg->active_mod_pack[0]= '\0';
+    cfg->mod_audio_enabled = 1;
+    cfg->mod_textures_enabled = 1;
+    cfg->mod_mwd_enabled   = 1;
+    cfg->mod_dump_textures = 0;
+    cfg->mod_log_sfx       = 0;
     cfg->display_revision  = 0u;
     cfg->cli_monitor      = -1;
     cfg->cli_pad          = -1;
@@ -288,6 +294,16 @@ int bw_config_load(BwRuntimeConfig* cfg, const char* ini_path) {
             } else if (ieq_str(key, "language")) {
                 cfg->language = atoi(val);
             }
+        } else if (ieq_str(section, "Mods")) {
+            if (ieq_str(key, "active_pack")) {
+                snprintf(cfg->active_mod_pack, sizeof(cfg->active_mod_pack), "%s", val);
+            } else if (ieq_str(key, "custom_audio")) {
+                cfg->mod_audio_enabled = atoi(val) != 0 ? 1 : 0;
+            } else if (ieq_str(key, "custom_textures")) {
+                cfg->mod_textures_enabled = atoi(val) != 0 ? 1 : 0;
+            } else if (ieq_str(key, "custom_models")) {
+                cfg->mod_mwd_enabled = atoi(val) != 0 ? 1 : 0;
+            }
         }
     }
     fclose(f);
@@ -381,7 +397,13 @@ int bw_config_save(const BwRuntimeConfig* cfg, const char* ini_path) {
     fprintf(f, "hud_hit_feedback=%d\n", cfg->hud_hit_feedback);
     fprintf(f, "default_bot_count=%d\n", cfg->default_bot_count);
     fprintf(f, "default_bot_diff=%d\n", cfg->default_bot_diff);
-    fprintf(f, "language=%d\n", cfg->language);
+    fprintf(f, "language=%d\n\n", cfg->language);
+
+    fprintf(f, "[Mods]\n");
+    fprintf(f, "active_pack=%s\n", cfg->active_mod_pack);
+    fprintf(f, "custom_audio=%d\n", cfg->mod_audio_enabled);
+    fprintf(f, "custom_textures=%d\n", cfg->mod_textures_enabled);
+    fprintf(f, "custom_models=%d\n", cfg->mod_mwd_enabled);
 
     fclose(f);
     return 1;

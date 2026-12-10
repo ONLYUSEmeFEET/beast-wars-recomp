@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-#define BW_CONFIG_MAGIC   0x57425237u /* "7RBW" */
-#define BW_CONFIG_VERSION 7u
+#define BW_CONFIG_MAGIC   0x57425238u /* "8RBW" */
+#define BW_CONFIG_VERSION 8u
 
 #define BW_ACT_FORWARD   0
 #define BW_ACT_BACKWARD  1
@@ -80,6 +80,7 @@ typedef struct BwRuntimeConfig {
     char runtime_dir[512];
     char screenshot_dir[512];
     char launcher_path[512]; /* Full path to bw_launcher.exe for LAUNCH 2ND SCREEN */
+    char mods_root[512];     /* Full path to <exe_dir>\mods */
 
     /* [Video] */
     int32_t video_mode;      /* 0 = Borderless, 1 = Windowed, 2 = Fullscreen */
@@ -120,6 +121,14 @@ typedef struct BwRuntimeConfig {
     int32_t default_bot_count;/* 1..3 (default 3) */
     int32_t default_bot_diff; /* 0 = Easy, 1 = Normal (default), 2 = Hard */
     int32_t language;        /* 2 = English (default) */
+
+    /* [Mods] */
+    char    active_mod_pack[128]; /* "" = Stock (Off), or folder name under mods/ */
+    int32_t mod_audio_enabled;    /* 1 = On (default), 0 = Off */
+    int32_t mod_textures_enabled; /* 1 = On (default), 0 = Off */
+    int32_t mod_mwd_enabled;      /* 1 = On (default), 0 = Off */
+    int32_t mod_dump_textures;    /* 0 = Off (default), 1 = Dump encountered pages to mods/_dumped_textures/ */
+    int32_t mod_log_sfx;          /* 0 = Off (default), 1 = Log triggered SFX IDs to mods/_dumped_sfx/ */
 
     /* Live revision counter bumped whenever Display settings change at runtime */
     uint32_t display_revision;

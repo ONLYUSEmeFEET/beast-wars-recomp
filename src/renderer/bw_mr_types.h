@@ -64,6 +64,7 @@ void bw_tex_shutdown(void);
 void bw_tex_upload_dirty(void);
 void bw_tex_set_filter(int bilinear);
 void bw_tex_set_anisotropy(int level);
+void bw_tex_mark_all_dirty(void);
 MR_TEX_PAGE** bw_tex_get_pages(void);
 uint32_t bw_tex_get_gl_id(int page_idx);
 
