@@ -49,10 +49,22 @@ struct BwPs1Disc;
 const struct BwPs1Disc* bw_cdda_get_ps1_disc(void);
 DWORD WINAPI bw_hook_mci_send_command(UINT id, UINT msg, DWORD_PTR fdw, DWORD_PTR param);
 
+#define BW_PAD_UI_UP    (1u << 0)
+#define BW_PAD_UI_DOWN  (1u << 1)
+#define BW_PAD_UI_LEFT  (1u << 2)
+#define BW_PAD_UI_RIGHT (1u << 3)
+#define BW_PAD_UI_A     (1u << 4)
+#define BW_PAD_UI_B     (1u << 5)
+#define BW_PAD_UI_START (1u << 6)
+#define BW_PAD_UI_TAB_L (1u << 7)
+#define BW_PAD_UI_TAB_R (1u << 8)
+
 void bw_input_install_hooks(void);
 void bw_input_shutdown(void);
 void bw_input_enable_dpi_once(void);
 void bw_input_attach_wndproc(HWND hwnd);
+void bw_input_poll_gamepad_main_thread(void);
+uint32_t bw_input_get_gamepad_ui_mask(void);
 
 #ifdef __cplusplus
 }

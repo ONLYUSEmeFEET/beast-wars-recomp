@@ -71,15 +71,13 @@ static int key_down(int vk) {
     return (s_GetAsyncKeyState && (s_GetAsyncKeyState(vk) & 0x8000)) ? 1 : 0;
 }
 
-static int key_edge(int vk, uint8_t* prev) {
-    int now = key_down(vk);
+static int bool_edge(int now, uint8_t* prev) {
     int hit = (now && !(*prev)) ? 1 : 0;
-    *prev = (uint8_t)now;
+    *prev = (uint8_t)(now ? 1 : 0);
     return hit;
 }
 
-static int key_repeat(int vk, uint8_t* prev, uint32_t now_ms) {
-    int now = key_down(vk);
+static int bool_repeat(int now, uint8_t* prev, uint32_t now_ms) {
     if (!now) {
         *prev = 0;
         return 0;
@@ -94,6 +92,10 @@ static int key_repeat(int vk, uint8_t* prev, uint32_t now_ms) {
         return 1;
     }
     return 0;
+}
+
+static int key_edge(int vk, uint8_t* prev) {
+    return bool_edge(key_down(vk), prev);
 }
 
 static void show_toast(const char* msg) {
@@ -679,33 +681,38 @@ void bw_settings_menu_tick(void) {
     if (s_st.cursor < 0) s_st.cursor = 0;
     if (s_st.cursor >= rows) s_st.cursor = rows - 1;
 
-    /* 1. Keyboard navigation (wall-clock debounced + OSK-safe) */
-    if (key_repeat(VK_UP, &s_prev_up, now)) {
+    /* 1. Keyboard + Gamepad navigation (wall-clock debounced + OSK-safe) */
+    uint32_t pad = bw_input_get_gamepad_ui_mask();
+    if (bool_repeat(key_down(VK_UP)    || (pad & BW_PAD_UI_UP),    &s_prev_up, now)) {
         s_st.cursor = (s_st.cursor + rows - 1) % rows;
     }
-    if (key_repeat(VK_DOWN, &s_prev_dn, now)) {
+    if (bool_repeat(key_down(VK_DOWN)  || (pad & BW_PAD_UI_DOWN),  &s_prev_dn, now)) {
         s_st.cursor = (s_st.cursor + 1) % rows;
     }
-    if (key_repeat(VK_LEFT, &s_prev_lt, now)) {
+    if (bool_repeat(key_down(VK_LEFT)  || (pad & BW_PAD_UI_LEFT),  &s_prev_lt, now)) {
         adjust_or_activate(s_st.cursor, -1, 0);
     }
-    if (key_repeat(VK_RIGHT, &s_prev_rt, now)) {
+    if (bool_repeat(key_down(VK_RIGHT) || (pad & BW_PAD_UI_RIGHT), &s_prev_rt, now)) {
         adjust_or_activate(s_st.cursor, +1, 0);
     }
-    if (key_edge(VK_RETURN, &s_prev_enter)) {
+    if (bool_edge(key_down(VK_RETURN)  || (pad & BW_PAD_UI_A),     &s_prev_enter)) {
         adjust_or_activate(s_st.cursor, 0, 1);
     }
-    if (key_edge(VK_ESCAPE, &s_prev_esc)) {
+    if (bool_edge(key_down(VK_ESCAPE)  || (pad & (BW_PAD_UI_B | BW_PAD_UI_START)), &s_prev_esc)) {
         go_back();
         return;
     }
     if (s_st.mode == BW_UI_GAMEPLAY) {
-        if (key_edge('Q', &s_prev_q) || key_edge('E', &s_prev_e) || key_edge(VK_TAB, &s_prev_tab)) {
+        if (bool_edge(key_down('Q') || (pad & BW_PAD_UI_TAB_L), &s_prev_q) ||
+            bool_edge(key_down('E') || (pad & BW_PAD_UI_TAB_R), &s_prev_e) ||
+            key_edge(VK_TAB, &s_prev_tab)) {
             s_st.gp_tab = !s_st.gp_tab;
             s_st.cursor = 0;
         }
     } else if (s_st.mode == BW_UI_CONTROLS) {
-        if (key_edge('Q', &s_prev_q) || key_edge('E', &s_prev_e) || key_edge(VK_TAB, &s_prev_tab)) {
+        if (bool_edge(key_down('Q') || (pad & BW_PAD_UI_TAB_L), &s_prev_q) ||
+            bool_edge(key_down('E') || (pad & BW_PAD_UI_TAB_R), &s_prev_e) ||
+            key_edge(VK_TAB, &s_prev_tab)) {
             s_st.ctrl_tab = !s_st.ctrl_tab;
             s_st.cursor = 0;
         }

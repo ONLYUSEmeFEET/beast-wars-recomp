@@ -915,6 +915,17 @@ static int run_modal_skirmish_hub(int start_tab) {
         }
         if (!running) break;
 
+        bw_input_poll_gamepad_main_thread();
+        uint32_t hub_pad = bw_input_get_gamepad_ui_mask();
+        static uint8_t s_hub_pad_prev[7] = {0};
+        int pad_up = ((hub_pad & BW_PAD_UI_UP)    != 0); int p_up_e = (pad_up && !s_hub_pad_prev[0]); s_hub_pad_prev[0] = (uint8_t)pad_up;
+        int pad_dn = ((hub_pad & BW_PAD_UI_DOWN)  != 0); int p_dn_e = (pad_dn && !s_hub_pad_prev[1]); s_hub_pad_prev[1] = (uint8_t)pad_dn;
+        int pad_lt = ((hub_pad & BW_PAD_UI_LEFT)  != 0); int p_lt_e = (pad_lt && !s_hub_pad_prev[2]); s_hub_pad_prev[2] = (uint8_t)pad_lt;
+        int pad_rt = ((hub_pad & BW_PAD_UI_RIGHT) != 0); int p_rt_e = (pad_rt && !s_hub_pad_prev[3]); s_hub_pad_prev[3] = (uint8_t)pad_rt;
+        int pad_a  = ((hub_pad & BW_PAD_UI_A)     != 0); int p_a_e  = (pad_a  && !s_hub_pad_prev[4]); s_hub_pad_prev[4] = (uint8_t)pad_a;
+        int pad_tl = ((hub_pad & BW_PAD_UI_TAB_L) != 0); int p_tl_e = (pad_tl && !s_hub_pad_prev[5]); s_hub_pad_prev[5] = (uint8_t)pad_tl;
+        int pad_tr = ((hub_pad & BW_PAD_UI_TAB_R) != 0); int p_tr_e = (pad_tr && !s_hub_pad_prev[6]); s_hub_pad_prev[6] = (uint8_t)pad_tr;
+
         bw_net_poll();
         sync_zone_hub_ui();
 
@@ -927,8 +938,8 @@ static int run_modal_skirmish_hub(int start_tab) {
         /* Tab switching (Q/E/Tab, disabled while editing Direct IP field for OSK safety) */
         if (!g_bw_hud.net_editing_ip) {
             int tab_delta = 0;
-            if (key_pressed_once('Q', &prev_q)) tab_delta = -1;
-            if (key_pressed_once('E', &prev_e) || key_pressed_once(VK_TAB, &prev_tab)) tab_delta = 1;
+            if (key_pressed_once('Q', &prev_q) || p_tl_e) tab_delta = -1;
+            if (key_pressed_once('E', &prev_e) || key_pressed_once(VK_TAB, &prev_tab) || p_tr_e) tab_delta = 1;
             if (tab_delta != 0) {
                 int new_tab = (g_bw_hud.hub_tab + 3 + tab_delta) % 3;
                 if (new_tab != g_bw_hud.hub_tab) {
@@ -981,13 +992,13 @@ static int run_modal_skirmish_hub(int start_tab) {
         }
 
         int max_rows = (g_bw_hud.hub_tab == 0) ? 10 : ((g_bw_hud.hub_tab == 1) ? 10 : 8);
-        if (key_pressed_once(VK_UP, &prev_up))   g_bw_hud.hub_cursor = (g_bw_hud.hub_cursor + max_rows - 1) % max_rows;
-        if (key_pressed_once(VK_DOWN, &prev_dn)) g_bw_hud.hub_cursor = (g_bw_hud.hub_cursor + 1) % max_rows;
+        if (key_pressed_once(VK_UP, &prev_up)   || p_up_e) g_bw_hud.hub_cursor = (g_bw_hud.hub_cursor + max_rows - 1) % max_rows;
+        if (key_pressed_once(VK_DOWN, &prev_dn) || p_dn_e) g_bw_hud.hub_cursor = (g_bw_hud.hub_cursor + 1) % max_rows;
 
         int delta = 0;
-        if (key_pressed_once(VK_LEFT, &prev_lt))  delta = -1;
-        if (key_pressed_once(VK_RIGHT, &prev_rt)) delta = 1;
-        int activated = key_pressed_once(VK_RETURN, &prev_ret);
+        if (key_pressed_once(VK_LEFT, &prev_lt)  || p_lt_e) delta = -1;
+        if (key_pressed_once(VK_RIGHT, &prev_rt) || p_rt_e) delta = 1;
+        int activated = key_pressed_once(VK_RETURN, &prev_ret) || p_a_e;
 
         /* Mouse hover & click with WindowFromPoint(pt) == hwnd guard (OSK.exe safe!) */
         int mouse_clicked = key_pressed_once(VK_LBUTTON, &prev_lmb);
@@ -1707,7 +1718,10 @@ void bw_bots_on_frame_tick(void) {
     g_bw_hud.bgm_volume = bw_cdda_get_volume();
     g_bw_hud.sound_menu_open = 0;
 
-    /* Update Unified Settings & Pause Menu (handles Keyboard, Mouse, OSK, and live commits) */
+    /* Poll SDL2 GameController strictly on the main thread (never on the WinMM timer thread!) */
+    bw_input_poll_gamepad_main_thread();
+
+    /* Update Unified Settings & Pause Menu (handles Keyboard, Mouse, Gamepad, OSK, and live commits) */
     if (bw_settings_menu_is_open()) {
         bw_settings_menu_tick();
     }
@@ -1858,10 +1872,15 @@ void bw_bots_on_frame_tick(void) {
     /* Unified In-Game ESC Pause Menu (works in MP Skirmish, SP Missions, and Rescue Stages!) */
     if (!g_bw_hud.hub_open && (!cfg || (!cfg->cli_skirmish && cfg->cli_verify_frames == 0))) {
         static uint8_t s_prev_esc = 0;
+        static uint8_t s_prev_pad_start = 0;
         int16_t gs_esc = *(volatile int16_t*)0x00508c8cu;
         int in_3d = (gs_esc == 2 || gs_esc == 4) ? 1 : 0;
+        uint32_t pad_ui = bw_input_get_gamepad_ui_mask();
+        int pad_start_now = (pad_ui & BW_PAD_UI_START) ? 1 : 0;
+        int pad_start_edge = (pad_start_now && !s_prev_pad_start) ? 1 : 0;
+        s_prev_pad_start = (uint8_t)pad_start_now;
         if (in_3d && !bw_settings_menu_is_open()) {
-            if (key_pressed_once(VK_ESCAPE, &s_prev_esc)) {
+            if (key_pressed_once(VK_ESCAPE, &s_prev_esc) || pad_start_edge) {
                 bw_settings_menu_open_pause(g_bw_match.active ? 1 : 0);
             }
         } else {
@@ -1894,6 +1913,7 @@ static void __cdecl hook_frontend_options(void) {
             if (p_bot_DispatchMessageA) p_bot_DispatchMessageA(&msg);
             continue;
         }
+        bw_input_poll_gamepad_main_thread();
         bw_settings_menu_tick();
         if (s_overlay_present_cb) s_overlay_present_cb();
         Sleep(16);

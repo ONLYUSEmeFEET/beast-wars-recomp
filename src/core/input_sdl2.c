@@ -75,27 +75,48 @@ static GetClassNameAFn           p_GetClassNameA;
 static RegisterRawInputDevicesFn p_RegisterRawInputDevices;
 static GetRawInputDataFn         p_GetRawInputData;
 
-/* Lazy SDL2.dll GameController pointers (no SDL_Window / SDL_PollEvent!) */
-typedef int   (__cdecl *SDL_InitFn)(uint32_t);
-typedef void  (__cdecl *SDL_QuitSubSystemFn)(uint32_t);
-typedef int   (__cdecl *SDL_NumJoysticksFn)(void);
-typedef int   (__cdecl *SDL_IsGameControllerFn)(int);
-typedef void* (__cdecl *SDL_GameControllerOpenFn)(int);
-typedef void  (__cdecl *SDL_GameControllerCloseFn)(void*);
-typedef void  (__cdecl *SDL_GameControllerUpdateFn)(void);
-typedef int16_t (__cdecl *SDL_GameControllerGetAxisFn)(void*, int);
-typedef uint8_t (__cdecl *SDL_GameControllerGetButtonFn)(void*, int);
+/* Lazy SDL2.dll GameController pointers (polled strictly on main thread!) */
+typedef int         (__cdecl *SDL_SetHintFn)(const char*, const char*);
+typedef int         (__cdecl *SDL_InitFn)(uint32_t);
+typedef void        (__cdecl *SDL_QuitSubSystemFn)(uint32_t);
+typedef int         (__cdecl *SDL_NumJoysticksFn)(void);
+typedef int         (__cdecl *SDL_IsGameControllerFn)(int);
+typedef void*       (__cdecl *SDL_GameControllerOpenFn)(int);
+typedef void        (__cdecl *SDL_GameControllerCloseFn)(void*);
+typedef int         (__cdecl *SDL_GameControllerGetAttachedFn)(void*);
+typedef const char* (__cdecl *SDL_GameControllerNameFn)(void*);
+typedef void        (__cdecl *SDL_GameControllerUpdateFn)(void);
+typedef int16_t     (__cdecl *SDL_GameControllerGetAxisFn)(void*, int);
+typedef uint8_t     (__cdecl *SDL_GameControllerGetButtonFn)(void*, int);
 
 #define SDL_INIT_JOYSTICK       0x00000200u
 #define SDL_INIT_GAMECONTROLLER 0x00002000u
 
 static HMODULE s_sdl2 = NULL;
-static SDL_GameControllerUpdateFn    p_SDL_GameControllerUpdate;
-static SDL_GameControllerGetAxisFn   p_SDL_GameControllerGetAxis;
-static SDL_GameControllerGetButtonFn p_SDL_GameControllerGetButton;
-static SDL_GameControllerCloseFn     p_SDL_GameControllerClose;
-static SDL_QuitSubSystemFn           p_SDL_QuitSubSystem;
-static void* s_pad_handle = NULL;
+static int     s_sdl2_inited = 0;
+static SDL_NumJoysticksFn              p_SDL_NumJoysticks;
+static SDL_IsGameControllerFn          p_SDL_IsGameController;
+static SDL_GameControllerOpenFn        p_SDL_GameControllerOpen;
+static SDL_GameControllerCloseFn       p_SDL_GameControllerClose;
+static SDL_GameControllerGetAttachedFn p_SDL_GameControllerGetAttached;
+static SDL_GameControllerNameFn        p_SDL_GameControllerName;
+static SDL_GameControllerUpdateFn      p_SDL_GameControllerUpdate;
+static SDL_GameControllerGetAxisFn     p_SDL_GameControllerGetAxis;
+static SDL_GameControllerGetButtonFn   p_SDL_GameControllerGetButton;
+static SDL_QuitSubSystemFn             p_SDL_QuitSubSystem;
+static void*    s_pad_handle = NULL;
+static uint32_t s_pad_rescan_tick = 0;
+
+/* Thread-safe gamepad snapshot written ONLY on the main thread and read by the WinMM timer thread */
+typedef struct {
+    volatile LONG active;
+    int16_t  lx, ly, rx, ry;
+    int16_t  lt, rt;
+    uint32_t buttons; /* bit i = SDL_GameControllerButton i */
+    uint32_t ui_mask; /* BW_PAD_UI_* bitmask for menus & pause */
+} BwGamepadSnapshot;
+
+static BwGamepadSnapshot s_pad_snap;
 
 static HWND    s_hwnd = NULL;
 static WNDPROC s_orig_wndproc = NULL;
@@ -292,36 +313,121 @@ void bw_input_attach_wndproc(HWND hwnd) {
     BwCore_Log("[Input] Resident WndProc + Raw Input attached to HWND 0x%08X\n", (unsigned)(uintptr_t)hwnd);
 }
 
+static void try_open_sdl2_gamepad(void) {
+    if (!s_sdl2_inited || !p_SDL_NumJoysticks || !p_SDL_IsGameController || !p_SDL_GameControllerOpen) return;
+    if (s_pad_handle) return;
+
+    const BwRuntimeConfig* cfg = BwCore_GetConfig();
+    int forced = cfg ? cfg->cli_pad : -1;
+    int count = p_SDL_NumJoysticks();
+    for (int i = 0; i < count; i++) {
+        if (!p_SDL_IsGameController(i)) continue;
+        if (forced >= 0 && i != forced) continue;
+        s_pad_handle = p_SDL_GameControllerOpen(i);
+        if (s_pad_handle) {
+            const char* name = p_SDL_GameControllerName ? p_SDL_GameControllerName(s_pad_handle) : "Unknown";
+            BwCore_Log("[Input] SDL2 GameController opened: '%s' (index %d, forced=%d)\n",
+                       name ? name : "Unknown", i, forced);
+            break;
+        }
+    }
+}
+
 static void ensure_sdl2_gamepad(void) {
     if (s_sdl2) return;
     s_sdl2 = LoadLibraryA("SDL2.dll");
     if (!s_sdl2) return;
 
-    SDL_InitFn pInit = (SDL_InitFn)GetProcAddress(s_sdl2, "SDL_Init");
-    SDL_NumJoysticksFn pNum = (SDL_NumJoysticksFn)GetProcAddress(s_sdl2, "SDL_NumJoysticks");
-    SDL_IsGameControllerFn pIsGC = (SDL_IsGameControllerFn)GetProcAddress(s_sdl2, "SDL_IsGameController");
-    SDL_GameControllerOpenFn pOpen = (SDL_GameControllerOpenFn)GetProcAddress(s_sdl2, "SDL_GameControllerOpen");
-    p_SDL_GameControllerUpdate    = (SDL_GameControllerUpdateFn)GetProcAddress(s_sdl2, "SDL_GameControllerUpdate");
-    p_SDL_GameControllerGetAxis   = (SDL_GameControllerGetAxisFn)GetProcAddress(s_sdl2, "SDL_GameControllerGetAxis");
-    p_SDL_GameControllerGetButton = (SDL_GameControllerGetButtonFn)GetProcAddress(s_sdl2, "SDL_GameControllerGetButton");
-    p_SDL_GameControllerClose     = (SDL_GameControllerCloseFn)GetProcAddress(s_sdl2, "SDL_GameControllerClose");
-    p_SDL_QuitSubSystem           = (SDL_QuitSubSystemFn)GetProcAddress(s_sdl2, "SDL_QuitSubSystem");
+    SDL_SetHintFn pSetHint          = (SDL_SetHintFn)GetProcAddress(s_sdl2, "SDL_SetHint");
+    SDL_InitFn    pInit             = (SDL_InitFn)GetProcAddress(s_sdl2, "SDL_Init");
+    p_SDL_NumJoysticks              = (SDL_NumJoysticksFn)GetProcAddress(s_sdl2, "SDL_NumJoysticks");
+    p_SDL_IsGameController          = (SDL_IsGameControllerFn)GetProcAddress(s_sdl2, "SDL_IsGameController");
+    p_SDL_GameControllerOpen        = (SDL_GameControllerOpenFn)GetProcAddress(s_sdl2, "SDL_GameControllerOpen");
+    p_SDL_GameControllerClose       = (SDL_GameControllerCloseFn)GetProcAddress(s_sdl2, "SDL_GameControllerClose");
+    p_SDL_GameControllerGetAttached = (SDL_GameControllerGetAttachedFn)GetProcAddress(s_sdl2, "SDL_GameControllerGetAttached");
+    p_SDL_GameControllerName        = (SDL_GameControllerNameFn)GetProcAddress(s_sdl2, "SDL_GameControllerName");
+    p_SDL_GameControllerUpdate      = (SDL_GameControllerUpdateFn)GetProcAddress(s_sdl2, "SDL_GameControllerUpdate");
+    p_SDL_GameControllerGetAxis     = (SDL_GameControllerGetAxisFn)GetProcAddress(s_sdl2, "SDL_GameControllerGetAxis");
+    p_SDL_GameControllerGetButton   = (SDL_GameControllerGetButtonFn)GetProcAddress(s_sdl2, "SDL_GameControllerGetButton");
+    p_SDL_QuitSubSystem             = (SDL_QuitSubSystemFn)GetProcAddress(s_sdl2, "SDL_QuitSubSystem");
 
+    /* Essential when using BW.EXE's native Win32 HWND (no SDL_Window): allow joystick events without SDL focus */
+    if (pSetHint) {
+        pSetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
+    }
     if (!pInit || pInit(SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) return;
-    if (!pNum || !pIsGC || !pOpen) return;
+    s_sdl2_inited = 1;
+    try_open_sdl2_gamepad();
+}
 
-    const BwRuntimeConfig* cfg = BwCore_GetConfig();
-    int forced = cfg ? cfg->cli_pad : -1;
-    int count = pNum();
-    for (int i = 0; i < count; i++) {
-        if (!pIsGC(i)) continue;
-        if (forced >= 0 && i != forced) continue;
-        s_pad_handle = pOpen(i);
-        if (s_pad_handle) {
-            BwCore_Log("[Input] SDL2 GameController opened (index %d, forced=%d)\n", i, forced);
-            break;
+/* Called every frame strictly on the MAIN THREAD (never on the WinMM timer thread!) */
+void bw_input_poll_gamepad_main_thread(void) {
+    if (!s_sdl2_inited || !p_SDL_GameControllerUpdate) return;
+    p_SDL_GameControllerUpdate();
+
+    if (s_pad_handle && p_SDL_GameControllerGetAttached && !p_SDL_GameControllerGetAttached(s_pad_handle)) {
+        BwCore_Log("[Input] SDL2 GameController disconnected – closing handle.\n");
+        if (p_SDL_GameControllerClose) p_SDL_GameControllerClose(s_pad_handle);
+        s_pad_handle = NULL;
+    }
+
+    if (!s_pad_handle) {
+        s_pad_rescan_tick++;
+        if ((s_pad_rescan_tick % 30u) == 1u) {
+            try_open_sdl2_gamepad();
         }
     }
+
+    if (!s_pad_handle || !p_SDL_GameControllerGetAxis || !p_SDL_GameControllerGetButton) {
+        InterlockedExchange(&s_pad_snap.active, 0);
+        s_pad_snap.ui_mask = 0u;
+        return;
+    }
+
+    const BwRuntimeConfig* cfg = BwCore_GetConfig();
+    float dz = (cfg && cfg->gamepad_deadzone >= 0.05f && cfg->gamepad_deadzone <= 0.60f)
+             ? cfg->gamepad_deadzone : 0.20f;
+    if (dz < 0.15f) dz = 0.15f;
+    int16_t thresh = (int16_t)(dz * 32767.0f);
+
+    int16_t lx = p_SDL_GameControllerGetAxis(s_pad_handle, 0);
+    int16_t ly = p_SDL_GameControllerGetAxis(s_pad_handle, 1);
+    int16_t rx = p_SDL_GameControllerGetAxis(s_pad_handle, 2);
+    int16_t ry = p_SDL_GameControllerGetAxis(s_pad_handle, 3);
+    int16_t lt = p_SDL_GameControllerGetAxis(s_pad_handle, 4);
+    int16_t rt = p_SDL_GameControllerGetAxis(s_pad_handle, 5);
+
+    uint32_t btns = 0u;
+    for (int b = 0; b < 15; b++) {
+        if (p_SDL_GameControllerGetButton(s_pad_handle, b)) {
+            btns |= (1u << b);
+        }
+    }
+
+    uint32_t ui = 0u;
+    if (ly < -thresh || (btns & (1u << 11))) ui |= BW_PAD_UI_UP;
+    if (ly >  thresh || (btns & (1u << 12))) ui |= BW_PAD_UI_DOWN;
+    if (lx < -thresh || (btns & (1u << 13))) ui |= BW_PAD_UI_LEFT;
+    if (lx >  thresh || (btns & (1u << 14))) ui |= BW_PAD_UI_RIGHT;
+    if (btns & (1u << 0)) ui |= BW_PAD_UI_A;
+    if (btns & (1u << 1)) ui |= BW_PAD_UI_B;
+    if (btns & (1u << 6)) ui |= BW_PAD_UI_START;
+    if (btns & (1u << 9)) ui |= BW_PAD_UI_TAB_L;
+    if (btns & (1u << 10)) ui |= BW_PAD_UI_TAB_R;
+
+    s_pad_snap.lx      = lx;
+    s_pad_snap.ly      = ly;
+    s_pad_snap.rx      = rx;
+    s_pad_snap.ry      = ry;
+    s_pad_snap.lt      = lt;
+    s_pad_snap.rt      = rt;
+    s_pad_snap.buttons = btns;
+    s_pad_snap.ui_mask = ui;
+    InterlockedExchange(&s_pad_snap.active, 1);
+}
+
+uint32_t bw_input_get_gamepad_ui_mask(void) {
+    return s_pad_snap.active ? s_pad_snap.ui_mask : 0u;
 }
 
 /* =============================================================================
@@ -509,26 +615,59 @@ static void __stdcall bw_hook_dinput_poll(UINT uTimerID, UINT uMsg, DWORD_PTR dw
         }
     }
 
-    /* SDL2 GameController (--pad isolated) */
-    if (s_pad_handle && p_SDL_GameControllerUpdate && p_SDL_GameControllerGetAxis && p_SDL_GameControllerGetButton) {
-        p_SDL_GameControllerUpdate();
-        float dz = cfg ? cfg->gamepad_deadzone : 0.18f;
-        int16_t lx = p_SDL_GameControllerGetAxis(s_pad_handle, 0); /* LEFTX */
-        int16_t ly = p_SDL_GameControllerGetAxis(s_pad_handle, 1); /* LEFTY */
-        int16_t rx = p_SDL_GameControllerGetAxis(s_pad_handle, 2); /* RIGHTX */
-        int16_t rt = p_SDL_GameControllerGetAxis(s_pad_handle, 5); /* TRIGGERRIGHT */
+    /* SDL2 GameController (reads thread-safe main-thread snapshot; never calls SDL2 from timer thread!) */
+    if (s_pad_snap.active && (focused || pad_only) && !other_bw_focused) {
+        float dz = (cfg && cfg->gamepad_deadzone >= 0.05f && cfg->gamepad_deadzone <= 0.60f)
+                 ? cfg->gamepad_deadzone : 0.20f;
+        if (dz < 0.15f) dz = 0.15f;
         int16_t thresh = (int16_t)(dz * 32767.0f);
 
-        if (rx < -thresh) set_action_by_mask_va(dik, 0x004ba788u);
-        if (rx >  thresh) set_action_by_mask_va(dik, 0x004ba78cu);
-        if (ly < -thresh) set_action_by_mask_va(dik, 0x004ba790u);
-        if (ly >  thresh) set_action_by_mask_va(dik, 0x004ba794u);
-        if (rt > 8000 || p_SDL_GameControllerGetButton(s_pad_handle, 2)) set_action_by_mask_va(dik, 0x004ba798u); /* Fire */
-        if (p_SDL_GameControllerGetButton(s_pad_handle, 0)) set_action_by_mask_va(dik, 0x004ba7a4u); /* A = Jump */
-        if (p_SDL_GameControllerGetButton(s_pad_handle, 1)) set_action_by_mask_va(dik, 0x004ba7a8u); /* B = Special */
-        if (p_SDL_GameControllerGetButton(s_pad_handle, 3)) set_action_by_mask_va(dik, 0x004ba7acu); /* Y = Transform */
-        if (lx < -thresh) set_action_by_mask_va(dik, 0x004ba7b4u); /* Strafe Left */
-        if (lx >  thresh) set_action_by_mask_va(dik, 0x004ba7bcu); /* Strafe Right */
+        int16_t  lx   = s_pad_snap.lx;
+        int16_t  ly   = s_pad_snap.ly;
+        int16_t  rx   = s_pad_snap.rx;
+        int16_t  ry   = s_pad_snap.ry;
+        int16_t  lt   = s_pad_snap.lt;
+        int16_t  rt   = s_pad_snap.rt;
+        uint32_t btns = s_pad_snap.buttons;
+
+        if (!in_game) {
+            /* Native Title / Frontend Menus: clean 1:1 D-Pad / Left Stick + A/Start + B/Back */
+            if (ly < -thresh || (btns & (1u << 11))) dik[DIK_UP]     = 0x80;
+            if (ly >  thresh || (btns & (1u << 12))) dik[DIK_DOWN]   = 0x80;
+            if (lx < -thresh || (btns & (1u << 13))) dik[DIK_LEFT]   = 0x80;
+            if (lx >  thresh || (btns & (1u << 14))) dik[DIK_RIGHT]  = 0x80;
+            if (btns & ((1u << 0) | (1u << 6)))      dik[DIK_RETURN] = 0x80; /* A or Start */
+            if (btns & ((1u << 1) | (1u << 4)))      dik[DIK_ESCAPE] = 0x80; /* B or Back */
+        } else {
+            /* In-Game 3D Controls (Dual-Analog + D-Pad + Triggers + Bumpers) */
+            if (ly < -thresh || (btns & (1u << 11))) set_action_by_mask_va(dik, 0x004ba790u); /* Forward */
+            if (ly >  thresh || (btns & (1u << 12))) set_action_by_mask_va(dik, 0x004ba794u); /* Backward */
+            if (lx < -thresh)                        set_action_by_mask_va(dik, 0x004ba7b4u); /* Strafe Left */
+            if (lx >  thresh)                        set_action_by_mask_va(dik, 0x004ba7bcu); /* Strafe Right */
+            if (rx < -thresh || (btns & (1u << 13))) set_action_by_mask_va(dik, 0x004ba788u); /* Turn Left */
+            if (rx >  thresh || (btns & (1u << 14))) set_action_by_mask_va(dik, 0x004ba78cu); /* Turn Right */
+
+            if (rt > 8000 || (btns & ((1u << 2) | (1u << 10)))) set_action_by_mask_va(dik, 0x004ba798u); /* RT/X/RB = Fire */
+            if (lt > 8000 || (btns & ((1u << 1) | (1u << 9))))  set_action_by_mask_va(dik, 0x004ba7a8u); /* LT/B/LB = Special */
+            if (btns & (1u << 0))                               set_action_by_mask_va(dik, 0x004ba7a4u); /* A = Jump / Hover */
+            if (btns & (1u << 3))                               set_action_by_mask_va(dik, 0x004ba7acu); /* Y = Transform */
+            if (btns & ((1u << 4) | (1u << 8)))                 set_action_by_mask_va(dik, 0x004ba7b0u); /* Back/R3 = Camera */
+
+            /* Right Stick Y -> smooth camera pitch */
+            if (ry < -thresh || ry > thresh) {
+                float sens  = (cfg && cfg->mouse_sens > 0.05f) ? cfg->mouse_sens : 1.0f;
+                int   inv_y = (cfg && cfg->invert_y) ? -1 : 1;
+                float norm  = (float)ry / 32767.0f;
+                int32_t pitch = (int32_t)*(volatile int16_t*)0x0050a2d0u;
+                pitch += (int32_t)(norm * 14.0f * sens * (float)inv_y);
+                if (pitch < -400) pitch = -400;
+                if (pitch >  600) pitch =  600;
+                *(volatile int16_t*)0x0050a2d0u = (int16_t)pitch;
+                *(volatile int16_t*)0x0050a2d4u = 3;
+                *(volatile int16_t*)0x0050a2b8u = 1;
+                *(volatile int16_t*)0x0050a2b0u = 1;
+            }
+        }
     }
 
     memcpy((void*)0x00512b40, dik, 0x100);
