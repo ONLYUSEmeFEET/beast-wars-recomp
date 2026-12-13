@@ -66,12 +66,12 @@ To play this build, you need the following legally owned game files:
 ## Quick Start
 
 ### Option 1: RecompLauncher (Recommended)
-1. Download `beast-wars-recomp-0.2.0-windows-x86.zip` from the Releases page (or import via `recomplauncher.json`).
+1. Download `beast-wars-recomp-0.2.1-windows-x86.zip` from the Releases page (or import via `recomplauncher.json`).
 2. When prompted, select your retail **1998 PC Beast Wars** disc image (`.cue`, `.bin`, `.iso`, `.mdf`, `.mds`) **or** an extracted folder containing `BW.EXE` and `BEASTRES.MWD`.
 3. Click **Play**! On first launch with a disc image, `BW.EXE` and `BEASTRES.MWD` auto-extract into `runtime/` and cache for instant repeat launches.
 
 ### Option 2: Standalone Windows 11
-1. Extract `beast-wars-recomp-0.2.0-windows-x86.zip` to a folder of your choice.
+1. Extract `beast-wars-recomp-0.2.1-windows-x86.zip` to a folder of your choice.
 2. Run `bw_launcher.exe` and select your retail PC disc image (`.cue`/`.bin`/`.iso`/`.mdf`/`.mds`) or `BW.EXE` on first launch.
 3. Settings auto-save to `beastwars.ini` and game saves persist in `runtime/SAVES`.
 
@@ -104,7 +104,7 @@ All 12 gameplay actions can be rebound in **Options -> Controls -> Keybinds**.
 
 ---
 
-## Known Limitations & Feedback Wanted (`v0.1.0`)
+## Known Limitations & Feedback Wanted (`v0.2.1`)
 
 - **Retail Base Requirement:** Currently requires the English 1998 Windows PC `BW.EXE` (`962,048` bytes). Standalone PS1-disc-only execution is planned for a future milestone.
 - **LAN / Online Playtesting:** Multi-PC WAN/LAN matches and high-latency edge cases would benefit greatly from community testing reports.
@@ -119,7 +119,7 @@ Requires 32-bit MinGW-w64 (`i686-w64-mingw32`), CMake, Ninja, 32-bit SDL2, and 3
 ```powershell
 cmake -G Ninja -B build
 cmake --build build
-powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version "0.1.0"
+powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version "0.2.1"
 ```
 
 ---
