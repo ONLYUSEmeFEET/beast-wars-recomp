@@ -65,7 +65,7 @@ All 12 gameplay actions can be rebound in **Options -> Controls -> Keybinds**.
 
 | Flag | Description |
 | :--- | :--- |
-| `--game-dir <path>` | Point to a retail PC folder with `BW.EXE` and `BEASTRES.MWD` |
+| `--game-dir <path>` / `--pc-disc <path>` | Point to a retail PC disc image or extracted folder with `BW.EXE` and `BEASTRES.MWD` |
 | `--ps1-disc <path>` | Load an optional PlayStation 1 `.bin` disc image for PS1 audio and FMVs |
 | `--skirmish --map <1..10> --char <0..9> --bots <1..3> --diff <easy\|normal\|hard> --frags <5..50>` | Jump directly into an offline Bot Skirmish |
 | `--host [port]` / `--join <ip[:port]>` | Launch directly into LAN or Online host or client mode |
