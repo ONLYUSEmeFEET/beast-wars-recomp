@@ -71,6 +71,9 @@ screenshot/
 .vs/
 .idea/
 .agents/
+AGENTS.md
+GEMINI.md
+PROJECT_CONTEXT.md
 specs/
 __pycache__/
 *.pyc
