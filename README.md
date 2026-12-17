@@ -2,6 +2,8 @@
 
 A native Windows 11 modernization and multiplayer revival of Millennium Interactive's 1998 PC *Beast Wars: Transformers*. It adds true widescreen, 60 FPS motion, modern controls, offline 4-player bot skirmish, and LAN or Internet multiplayer.
 
+*AI Disclosure: Developed with AI assistance from Gemini 4 (Gemini 4 Neon) in Google Antigravity.*
+
 <p align="center">
   <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 </p>
@@ -93,4 +95,4 @@ For OpenGL `BWD3D16R.DLL` shim architecture, retail binary verification, `BMW0` 
 
 ---
 
-Created by [ONLYUSEmeFEET](https://github.com/ONLYUSEmeFEET). Original source code is licensed under [LICENSE](LICENSE); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses.
+Created by [ONLYUSEmeFEET](https://github.com/ONLYUSEmeFEET) with AI assistance from Gemini 4 (Gemini 4 Neon) in Google Antigravity. Original source code is licensed under [LICENSE](LICENSE); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses.
