@@ -1,0 +1,12 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Beast Wars: Transformers",
+  "wikidata": "Q639840",
+  "system": "PC (Windows)",
+  "type": "recomp",
+  "status": "released",
+  "targets": ["Windows"],
+  "launchers": [
+    { "path": "recomplauncher.json" }
+  ]
+}
