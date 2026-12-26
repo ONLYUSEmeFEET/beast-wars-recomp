@@ -64,7 +64,7 @@ jobs:
              src/launcher/bw_launcher.c src/launcher/pc_disc_extract.c src/launcher/min_inflate.c src/common/bw_config.c `
              build/bw_launcher.res `
              /Fe:build/bw_launcher.exe `
-             /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /DYNAMICBASE /NXCOMPAT `
+             /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /TSAWARE `
              user32.lib gdi32.lib shell32.lib comdlg32.lib
 
       - name: Package clean Windows release zip
