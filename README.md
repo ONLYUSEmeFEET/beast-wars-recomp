@@ -81,7 +81,7 @@ Requires 32-bit MinGW-w64 (`i686-w64-mingw32`), CMake, Ninja, 32-bit SDL2, and 3
 ```powershell
 cmake -G Ninja -B build
 cmake --build build
-powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version "0.2.1"
+powershell -ExecutionPolicy Bypass -File tools\package_release.ps1 -Version "0.2.2"
 ```
 
 ## Good to Know
