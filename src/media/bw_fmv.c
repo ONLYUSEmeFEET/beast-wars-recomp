@@ -96,6 +96,15 @@ static int fmv_poll_skip(uint32_t elapsed_ms) {
         if (p_fmv_TranslateMessage) p_fmv_TranslateMessage(&msg);
         if (p_fmv_DispatchMessageA) p_fmv_DispatchMessageA(&msg);
     }
+    {
+        static uint8_t s_fmv_pad_prev = 0;
+        bw_input_poll_gamepad_main_thread();
+        uint32_t pad_ui = bw_input_get_gamepad_ui_mask();
+        uint8_t pad_now = (pad_ui & (BW_PAD_UI_A | BW_PAD_UI_B | BW_PAD_UI_START)) ? 1u : 0u;
+        int pad_edge = (pad_now && !s_fmv_pad_prev) ? 1 : 0;
+        s_fmv_pad_prev = pad_now;
+        if (elapsed_ms >= 250u && pad_edge) return 1;
+    }
     if (elapsed_ms < 250u) return 0; /* Brief grace so launch Enter key doesn't instantly skip */
     if (p_fmv_GetAsyncKeyState) {
         if ((p_fmv_GetAsyncKeyState(VK_ESCAPE)  & 0x8000) ||

@@ -55,12 +55,13 @@ All 12 gameplay actions can be rebound in **Options -> Controls -> Keybinds**.
 | Action | Modern Default | Classic 1998 |
 | :--- | :--- | :--- |
 | Move / Strafe | `W/A/S/D` | `Arrow Keys` |
-| Turn | `Left` / `Right` Arrows (or hold `MMB` / `V` for Mouse-Look) | `Left` / `Right` Arrows |
+| Turn / Look | Free Mouse-Look (or `Left` / `Right` Arrows; auto-pauses when Windows OSK is open) | `Left` / `Right` Arrows |
 | Fire / Lock-On | `LMB` or `Left Ctrl` | `Left Ctrl` |
 | Special Weapon | `RMB` or `C` | `C` |
 | Jump / Hover | `Space` | `Space` |
 | Transform (Beast / Robot) | `T` | `Tab` |
-| Pause / Options | `Esc` | `Esc` |
+| Camera Reset | `V` (or `R3` / `Back` on gamepad) | `V` |
+| Pause / Options | `Esc` (or `Start` on gamepad) | `Esc` |
 | Lossless Screenshot + Dump | `F12` | `F12` |
 
 ## Command-Line Options

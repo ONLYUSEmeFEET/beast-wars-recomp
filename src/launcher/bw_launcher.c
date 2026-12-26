@@ -350,6 +350,16 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
         }
     }
 
+    /* Optionally stage community gamecontrollerdb.txt if placed next to bw_launcher.exe */
+    {
+        char gcdb_src[600], gcdb_dst[600];
+        snprintf(gcdb_src, sizeof(gcdb_src), "%s\\gamecontrollerdb.txt", exe_dir);
+        snprintf(gcdb_dst, sizeof(gcdb_dst), "%s\\gamecontrollerdb.txt", cfg.runtime_dir);
+        if (file_exists(gcdb_src)) {
+            stage_file_idempotent(gcdb_src, gcdb_dst, cfg.cli_multi_instance);
+        }
+    }
+
     /* Pass runtime config via a clean per-launch temp file + environment variable (zero cross-process APIs) */
     char launch_cfg_path[640];
     snprintf(launch_cfg_path, sizeof(launch_cfg_path), "%s\\bw_launch_%lu.cfg",
@@ -383,8 +393,46 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
     WaitForSingleObject(sei.hProcess, INFINITE);
     DWORD exit_code = 0;
     GetExitCodeProcess(sei.hProcess, &exit_code);
+    DWORD child_pid = GetProcessId(sei.hProcess);
     DeleteFileA(launch_cfg_path);
-    llog("[Launcher] BW.EXE exited with code %lu\n", (unsigned long)exit_code);
+    llog("[Launcher] BW.EXE exited with code %lu (0x%08lX)\n",
+         (unsigned long)exit_code, (unsigned long)exit_code);
+
+    /* Append [Input] summary lines from bw_mp_core_<pid>.log so RecompLauncher reports include controller info */
+    if (child_pid != 0) {
+        char core_log[640];
+        snprintf(core_log, sizeof(core_log), "%s\\bw_mp_core_%lu.log",
+                 cfg.runtime_dir, (unsigned long)child_pid);
+        FILE* clf = fopen(core_log, "r");
+        if (clf) {
+            char line[512];
+            while (fgets(line, sizeof(line), clf)) {
+                if (strncmp(line, "[Input]", 7) == 0 || strncmp(line, "[HOOK FAIL]", 11) == 0 ||
+                    strncmp(line, "[WIN11 FAIL]", 12) == 0) {
+                    llog("  %s", line);
+                }
+            }
+            fclose(clf);
+        }
+    }
+
+    /* If BW.EXE crashed, append tail of beastwars_crash.log for immediate triage */
+    if (exit_code != 0) {
+        char crash_log[640];
+        snprintf(crash_log, sizeof(crash_log), "%s\\beastwars_crash.log", cfg.runtime_dir);
+        FILE* crf = fopen(crash_log, "rb");
+        if (crf) {
+            fseek(crf, 0, SEEK_END);
+            long sz = ftell(crf);
+            long start = (sz > 1024) ? (sz - 1024) : 0;
+            fseek(crf, start, SEEK_SET);
+            char buf[1025];
+            size_t nr = fread(buf, 1, sizeof(buf) - 1, crf);
+            buf[nr] = '\0';
+            llog("[Launcher] Crash tail:\n%s\n", buf);
+            fclose(crf);
+        }
+    }
 
     CloseHandle(sei.hProcess);
     if (s_llog) fclose(s_llog);

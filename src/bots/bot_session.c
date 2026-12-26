@@ -897,6 +897,19 @@ static int run_modal_skirmish_hub(int start_tab) {
     s_overlay_modal = 1;
     if (p_bot_ClipCursor) p_bot_ClipCursor(NULL);
 
+    /* Seed gamepad edge latch on entry so held A/B from the title screen never misfires on frame 1 */
+    bw_input_poll_gamepad_main_thread();
+    uint32_t init_pad = bw_input_get_gamepad_ui_mask();
+    uint8_t hub_pad_prev[8];
+    hub_pad_prev[0] = (uint8_t)((init_pad & BW_PAD_UI_UP)    != 0);
+    hub_pad_prev[1] = (uint8_t)((init_pad & BW_PAD_UI_DOWN)  != 0);
+    hub_pad_prev[2] = (uint8_t)((init_pad & BW_PAD_UI_LEFT)  != 0);
+    hub_pad_prev[3] = (uint8_t)((init_pad & BW_PAD_UI_RIGHT) != 0);
+    hub_pad_prev[4] = (uint8_t)((init_pad & BW_PAD_UI_A)     != 0);
+    hub_pad_prev[5] = (uint8_t)((init_pad & BW_PAD_UI_TAB_L) != 0);
+    hub_pad_prev[6] = (uint8_t)((init_pad & BW_PAD_UI_TAB_R) != 0);
+    hub_pad_prev[7] = (uint8_t)((init_pad & BW_PAD_UI_B)     != 0);
+
     int result = 0; /* 1 = Launch, 0 = Back / Quit */
     int running = 1;
 
@@ -917,14 +930,14 @@ static int run_modal_skirmish_hub(int start_tab) {
 
         bw_input_poll_gamepad_main_thread();
         uint32_t hub_pad = bw_input_get_gamepad_ui_mask();
-        static uint8_t s_hub_pad_prev[7] = {0};
-        int pad_up = ((hub_pad & BW_PAD_UI_UP)    != 0); int p_up_e = (pad_up && !s_hub_pad_prev[0]); s_hub_pad_prev[0] = (uint8_t)pad_up;
-        int pad_dn = ((hub_pad & BW_PAD_UI_DOWN)  != 0); int p_dn_e = (pad_dn && !s_hub_pad_prev[1]); s_hub_pad_prev[1] = (uint8_t)pad_dn;
-        int pad_lt = ((hub_pad & BW_PAD_UI_LEFT)  != 0); int p_lt_e = (pad_lt && !s_hub_pad_prev[2]); s_hub_pad_prev[2] = (uint8_t)pad_lt;
-        int pad_rt = ((hub_pad & BW_PAD_UI_RIGHT) != 0); int p_rt_e = (pad_rt && !s_hub_pad_prev[3]); s_hub_pad_prev[3] = (uint8_t)pad_rt;
-        int pad_a  = ((hub_pad & BW_PAD_UI_A)     != 0); int p_a_e  = (pad_a  && !s_hub_pad_prev[4]); s_hub_pad_prev[4] = (uint8_t)pad_a;
-        int pad_tl = ((hub_pad & BW_PAD_UI_TAB_L) != 0); int p_tl_e = (pad_tl && !s_hub_pad_prev[5]); s_hub_pad_prev[5] = (uint8_t)pad_tl;
-        int pad_tr = ((hub_pad & BW_PAD_UI_TAB_R) != 0); int p_tr_e = (pad_tr && !s_hub_pad_prev[6]); s_hub_pad_prev[6] = (uint8_t)pad_tr;
+        int pad_up = ((hub_pad & BW_PAD_UI_UP)    != 0); int p_up_e = (pad_up && !hub_pad_prev[0]); hub_pad_prev[0] = (uint8_t)pad_up;
+        int pad_dn = ((hub_pad & BW_PAD_UI_DOWN)  != 0); int p_dn_e = (pad_dn && !hub_pad_prev[1]); hub_pad_prev[1] = (uint8_t)pad_dn;
+        int pad_lt = ((hub_pad & BW_PAD_UI_LEFT)  != 0); int p_lt_e = (pad_lt && !hub_pad_prev[2]); hub_pad_prev[2] = (uint8_t)pad_lt;
+        int pad_rt = ((hub_pad & BW_PAD_UI_RIGHT) != 0); int p_rt_e = (pad_rt && !hub_pad_prev[3]); hub_pad_prev[3] = (uint8_t)pad_rt;
+        int pad_a  = ((hub_pad & BW_PAD_UI_A)     != 0); int p_a_e  = (pad_a  && !hub_pad_prev[4]); hub_pad_prev[4] = (uint8_t)pad_a;
+        int pad_tl = ((hub_pad & BW_PAD_UI_TAB_L) != 0); int p_tl_e = (pad_tl && !hub_pad_prev[5]); hub_pad_prev[5] = (uint8_t)pad_tl;
+        int pad_tr = ((hub_pad & BW_PAD_UI_TAB_R) != 0); int p_tr_e = (pad_tr && !hub_pad_prev[6]); hub_pad_prev[6] = (uint8_t)pad_tr;
+        int pad_b  = ((hub_pad & BW_PAD_UI_B)     != 0); int p_b_e  = (pad_b  && !hub_pad_prev[7]); hub_pad_prev[7] = (uint8_t)pad_b;
 
         bw_net_poll();
         sync_zone_hub_ui();
@@ -1066,7 +1079,7 @@ static int run_modal_skirmish_hub(int start_tab) {
             }
         }
 
-        if (key_pressed_once(VK_ESCAPE, &prev_esc)) {
+        if (key_pressed_once(VK_ESCAPE, &prev_esc) || p_b_e) {
             if (bw_net_is_active()) bw_net_shutdown();
             bw_net_stop_lan_browser();
             result = 0;
@@ -1841,9 +1854,16 @@ void bw_bots_on_frame_tick(void) {
             }
         }
         ensure_bot_user32();
+        static uint8_t s_prev_rematch = 0;
+        static uint8_t s_prev_pad_rematch = 0;
+        uint32_t rm_pad = bw_input_get_gamepad_ui_mask();
+        int pad_rm_now = (rm_pad & (BW_PAD_UI_A | BW_PAD_UI_START)) ? 1 : 0;
+        int pad_rm_edge = (pad_rm_now && !s_prev_pad_rematch) ? 1 : 0;
+        s_prev_pad_rematch = (uint8_t)pad_rm_now;
+        int rematch_consumed_start = 0;
         if (g_bw_hud.match_over && (!cfg || cfg->cli_verify_frames == 0)) {
-            static uint8_t s_prev_rematch = 0;
-            if (key_pressed_once(VK_RETURN, &s_prev_rematch)) {
+            if (key_pressed_once(VK_RETURN, &s_prev_rematch) || pad_rm_edge) {
+                rematch_consumed_start = 1;
                 /* Clean in-arena rematch: reset scores, HP, victory timer, and trigger 3-2-1 countdown */
                 g_bw_match.match_over = 0;
                 g_bw_match.human_frags = 0;
@@ -1867,6 +1887,10 @@ void bw_bots_on_frame_tick(void) {
             }
         }
         g_bw_hud.scoreboard_open = 0;
+        if (rematch_consumed_start) {
+            /* Consume Start edge on this tick so rematching never opens the Pause Menu simultaneously */
+            goto skip_pause_check;
+        }
     }
 
     /* Unified In-Game ESC Pause Menu (works in MP Skirmish, SP Missions, and Rescue Stages!) */
@@ -1887,6 +1911,8 @@ void bw_bots_on_frame_tick(void) {
             s_prev_esc = (p_bot_GetAsyncKeyState && (p_bot_GetAsyncKeyState(VK_ESCAPE) & 0x8000)) ? 1 : 0;
         }
     }
+skip_pause_check:
+    (void)0;
 }
 
 /* Verified retail Frontend Options entry (VA 0x00417750 / Raw 0x016b50):

@@ -56,9 +56,11 @@ typedef struct BwSettingsMenuState {
     char    ps1_region_label[24];
 
     int32_t modern_controls;
+    int32_t mouse_look_mode;
     float   mouse_sens;
     int32_t invert_y;
     float   gamepad_deadzone;
+    char    gamepad_name[48];
     int32_t keybinds[12];   /* Live mirror of cfg->keybinds[BW_ACTION_COUNT] */
 
     int32_t skip_fmv;

@@ -58,6 +58,7 @@ void bw_config_defaults(BwRuntimeConfig* cfg) {
     cfg->bgm_volume        = 100;
     cfg->sfx_volume        = 100;
     cfg->modern_controls   = 1;
+    cfg->mouse_look_mode   = BW_MOUSE_LOOK_FREE;
     cfg->mouse_sens        = 1.0f;
     cfg->invert_y          = 0;
     cfg->gamepad_deadzone  = 0.18f;
@@ -128,6 +129,7 @@ void bw_config_clamp(BwRuntimeConfig* cfg) {
     cfg->fmv_source        = clamp_i32(cfg->fmv_source, BW_FMV_AUTO, BW_FMV_PS1_STR);
     cfg->no_energon_drain  = cfg->no_energon_drain ? 1 : 0;
     cfg->modern_controls   = cfg->modern_controls ? 1 : 0;
+    cfg->mouse_look_mode   = clamp_i32(cfg->mouse_look_mode, BW_MOUSE_LOOK_OFF, BW_MOUSE_LOOK_FREE);
     cfg->mouse_sens        = clamp_f32(cfg->mouse_sens, 0.1f, 10.0f);
     cfg->invert_y          = cfg->invert_y ? 1 : 0;
     cfg->gamepad_deadzone  = clamp_f32(cfg->gamepad_deadzone, 0.05f, 0.60f);
@@ -172,6 +174,7 @@ int bw_config_load(BwRuntimeConfig* cfg, const char* ini_path) {
 
     char section[64] = "";
     char line[1024];
+    int seen_mouse_look = 0;
     while (fgets(line, sizeof(line), f)) {
         trim_inplace(line);
         if (!line[0] || line[0] == ';' || line[0] == '#') continue;
@@ -255,6 +258,17 @@ int bw_config_load(BwRuntimeConfig* cfg, const char* ini_path) {
         } else if (ieq_str(section, "Controls")) {
             if (ieq_str(key, "modern_controls")) {
                 cfg->modern_controls = atoi(val) != 0 ? 1 : 0;
+            } else if (ieq_str(key, "mouse_look")) {
+                seen_mouse_look = 1;
+                if (ieq_str(val, "free") || ieq_str(val, "2")) {
+                    cfg->mouse_look_mode = BW_MOUSE_LOOK_FREE;
+                } else if (ieq_str(val, "hold") || ieq_str(val, "mmb") || ieq_str(val, "1")) {
+                    cfg->mouse_look_mode = BW_MOUSE_LOOK_HOLD;
+                } else if (ieq_str(val, "off") || ieq_str(val, "0")) {
+                    cfg->mouse_look_mode = BW_MOUSE_LOOK_OFF;
+                } else {
+                    cfg->mouse_look_mode = BW_MOUSE_LOOK_FREE;
+                }
             } else if (ieq_str(key, "mouse_sens")) {
                 cfg->mouse_sens = (float)atof(val);
             } else if (ieq_str(key, "invert_y")) {
@@ -307,6 +321,9 @@ int bw_config_load(BwRuntimeConfig* cfg, const char* ini_path) {
         }
     }
     fclose(f);
+    if (!seen_mouse_look && !cfg->modern_controls) {
+        cfg->mouse_look_mode = BW_MOUSE_LOOK_OFF;
+    }
     bw_config_clamp(cfg);
     return 1;
 }
@@ -366,8 +383,13 @@ int bw_config_save(const BwRuntimeConfig* cfg, const char* ini_path) {
     fprintf(f, "sfx_volume=%d\n", cfg->sfx_volume);
     fprintf(f, "audio_source=%s\n\n", aud_str);
 
+    const char* ml_str = "free";
+    if (cfg->mouse_look_mode == BW_MOUSE_LOOK_OFF) ml_str = "off";
+    else if (cfg->mouse_look_mode == BW_MOUSE_LOOK_HOLD) ml_str = "hold";
+
     fprintf(f, "[Controls]\n");
     fprintf(f, "modern_controls=%d\n", cfg->modern_controls);
+    fprintf(f, "mouse_look=%s\n", ml_str);
     fprintf(f, "mouse_sens=%.2f\n", cfg->mouse_sens);
     fprintf(f, "invert_y=%d\n", cfg->invert_y);
     fprintf(f, "gamepad_deadzone=%.2f\n\n", cfg->gamepad_deadzone);

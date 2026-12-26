@@ -57,6 +57,7 @@
         "Audio/sfx_volume": "100",
         "Audio/audio_source": "auto",
         "Controls/modern_controls": "1",
+        "Controls/mouse_look": "free",
         "Controls/mouse_sens": "1.00",
         "Controls/invert_y": "0",
         "Controls/gamepad_deadzone": "0.18",
@@ -197,6 +198,18 @@
         { "value": "4", "label": "4x" },
         { "value": "8", "label": "8x" },
         { "value": "16", "label": "16x" }
+      ]
+    },
+    {
+      "id": "mouse_look",
+      "label": "Mouse Look",
+      "type": "choice",
+      "config": "main",
+      "key": "Controls/mouse_look",
+      "options": [
+        { "value": "free", "label": "Free Look (Modern)" },
+        { "value": "hold", "label": "Hold Middle Mouse / V" },
+        { "value": "off", "label": "Off (Classic / OSK)" }
       ]
     },
     {

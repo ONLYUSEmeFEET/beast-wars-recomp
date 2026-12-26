@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-#define BW_CONFIG_MAGIC   0x57425238u /* "8RBW" */
-#define BW_CONFIG_VERSION 8u
+#define BW_CONFIG_MAGIC   0x57425239u /* "9RBW" */
+#define BW_CONFIG_VERSION 9u
 
 #define BW_ACT_FORWARD   0
 #define BW_ACT_BACKWARD  1
@@ -62,6 +62,10 @@
 #define BW_DIFF_NORMAL 1
 #define BW_DIFF_HARD   2
 
+#define BW_MOUSE_LOOK_OFF   0
+#define BW_MOUSE_LOOK_HOLD  1
+#define BW_MOUSE_LOOK_FREE  2
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -107,6 +111,7 @@ typedef struct BwRuntimeConfig {
 
     /* [Controls] */
     int32_t modern_controls; /* 1 = WASD + Mouse-Look + Dual-Analog, 0 = Classic 1998 */
+    int32_t mouse_look_mode; /* 0 = Off, 1 = Hold MMB/V, 2 = Free Look (auto-disabled if osk.exe open) */
     float   mouse_sens;      /* 0.1..10.0, default 1.0 */
     int32_t invert_y;        /* 0 or 1 */
     float   gamepad_deadzone;/* 0.05..0.60, default 0.18 */

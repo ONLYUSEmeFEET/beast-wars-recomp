@@ -139,9 +139,11 @@ static void sync_from_config(void) {
                  pd ? bw_ps1_region_name(pd->region) : "NOT FOUND");
     }
     s_st.modern_controls   = cfg->modern_controls;
+    s_st.mouse_look_mode   = cfg->mouse_look_mode;
     s_st.mouse_sens        = cfg->mouse_sens;
     s_st.invert_y          = cfg->invert_y;
     s_st.gamepad_deadzone  = cfg->gamepad_deadzone;
+    snprintf(s_st.gamepad_name, sizeof(s_st.gamepad_name), "%s", bw_input_get_active_pad_name());
     for (int i = 0; i < BW_ACTION_COUNT; i++) {
         s_st.keybinds[i] = cfg->keybinds[i];
     }
@@ -216,7 +218,7 @@ static int get_row_count(int mode, int gp_tab, int ctrl_tab) {
         case BW_UI_DISPLAY:  return 12; /* Mode, Res, Monitor, VSync, Filter, Aspect, HUD Layout, FPS, Fog, PS1 HUD, Reset, Back */
         case BW_UI_GFX_FX:   return 6; /* MSAA, Bloom, Dynamic Lights, Anisotropic Filter, Reset, Back */
         case BW_UI_AUDIO:    return 4; /* Music Vol, SFX Vol, Audio Source, Back */
-        case BW_UI_CONTROLS: return (ctrl_tab == 0) ? 6 : (BW_ACTION_COUNT + 2); /* Tab 0: 4 + Reset + Back; Tab 1: 12 binds + Reset + Back */
+        case BW_UI_CONTROLS: return (ctrl_tab == 0) ? 8 : (BW_ACTION_COUNT + 2); /* Tab 0: 6 + Reset + Back; Tab 1: 12 binds + Reset + Back */
         case BW_UI_GAMEPLAY: return 7; /* Tab 0: 6 + Back; Tab 1: 6 cheats + Back */
         case BW_UI_MODS:     return 7; /* Active Pack, Audio, Textures, Models, Dump Voices, Dump Textures, Back */
         default:             return 0;
@@ -508,28 +510,35 @@ static void adjust_or_activate(int row, int dir, int activated) {
         if (s_st.ctrl_tab == 0) {
             if (row == 0 && step != 0) {
                 cfg->modern_controls = !cfg->modern_controls;
+                cfg->mouse_look_mode = cfg->modern_controls ? BW_MOUSE_LOOK_FREE : BW_MOUSE_LOOK_OFF;
                 commit_config_persist(cfg, 0);
             } else if (row == 1 && step != 0) {
+                cfg->mouse_look_mode = (cfg->mouse_look_mode + step + 3) % 3;
+                commit_config_persist(cfg, 0);
+            } else if (row == 2 && step != 0) {
                 cfg->mouse_sens += (float)step * 0.2f;
                 if (cfg->mouse_sens < 0.2f) cfg->mouse_sens = 0.2f;
                 if (cfg->mouse_sens > 4.0f) cfg->mouse_sens = 4.0f;
                 commit_config_persist(cfg, 0);
-            } else if (row == 2 && step != 0) {
+            } else if (row == 3 && step != 0) {
                 cfg->invert_y = !cfg->invert_y;
                 commit_config_persist(cfg, 0);
-            } else if (row == 3 && step != 0) {
+            } else if (row == 4 && step != 0) {
                 cfg->gamepad_deadzone += (float)step * 0.05f;
                 if (cfg->gamepad_deadzone < 0.05f) cfg->gamepad_deadzone = 0.05f;
                 if (cfg->gamepad_deadzone > 0.50f) cfg->gamepad_deadzone = 0.50f;
                 commit_config_persist(cfg, 0);
-            } else if (row == 4 && activated) {
+            } else if (row == 5 && activated) {
+                show_toast(s_st.gamepad_name[0] ? s_st.gamepad_name : "NO GAMEPAD DETECTED");
+            } else if (row == 6 && activated) {
                 cfg->modern_controls  = 1;
+                cfg->mouse_look_mode  = BW_MOUSE_LOOK_FREE;
                 cfg->mouse_sens       = 1.0f;
                 cfg->invert_y         = 0;
                 cfg->gamepad_deadzone = 0.18f;
                 commit_config_persist(cfg, 0);
                 show_toast("CONTROL SETTINGS RESET");
-            } else if (row == 5 && activated) {
+            } else if (row == 7 && activated) {
                 go_back();
             }
         } else {
@@ -738,6 +747,7 @@ void bw_settings_menu_tick(void) {
                 float row_y0 = has_tabs ? 118.0f : 92.0f;
                 float row_step = 32.0f;
                 if (s_st.mode == BW_UI_DISPLAY) { row_y0 = 86.0f; row_step = 24.5f; }
+                else if (s_st.mode == BW_UI_CONTROLS && s_st.ctrl_tab == 0) { row_y0 = 114.0f; row_step = 28.0f; }
                 else if (s_st.mode == BW_UI_CONTROLS && s_st.ctrl_tab == 1) { row_y0 = 114.0f; row_step = 19.5f; }
 
                 int lmb_click = key_edge(VK_LBUTTON, &s_prev_lmb);

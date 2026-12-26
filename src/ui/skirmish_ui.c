@@ -481,13 +481,16 @@ static void render_settings_menu(const BwSettingsMenuState* st) {
         snprintf(labels[3], 48, "BACK");       centered[3] = 1;
     } else if (st->mode == BW_UI_CONTROLS) {
         if (st->ctrl_tab == 0) {
-            row_count = 6;
+            static const char* const k_mlook[3] = { "OFF", "HOLD MMB", "FREE" };
+            row_count = 8;
             snprintf(labels[0], 48, "PRESET");         snprintf(values[0], 48, "< %s >", st->modern_controls ? "MODERN" : "CLASSIC");
-            snprintf(labels[1], 48, "MOUSE SENS");     snprintf(values[1], 48, "%.1fX", st->mouse_sens); sliders[1] = (st->mouse_sens - 0.2f) / 3.8f;
-            snprintf(labels[2], 48, "INVERT Y");       snprintf(values[2], 48, "< %s >", st->invert_y ? "ON" : "OFF");
-            snprintf(labels[3], 48, "DEADZONE");       snprintf(values[3], 48, "%d%%", (int)(st->gamepad_deadzone * 100.0f + 0.5f)); sliders[3] = (st->gamepad_deadzone - 0.05f) / 0.45f;
-            snprintf(labels[4], 48, "RESET DEFAULTS"); centered[4] = 1;
-            snprintf(labels[5], 48, "BACK");           centered[5] = 1;
+            snprintf(labels[1], 48, "MOUSE LOOK");     snprintf(values[1], 48, "< %s >", k_mlook[(unsigned)st->mouse_look_mode % 3u]);
+            snprintf(labels[2], 48, "LOOK SENS");      snprintf(values[2], 48, "%.1fX", st->mouse_sens); sliders[2] = (st->mouse_sens - 0.2f) / 3.8f;
+            snprintf(labels[3], 48, "INVERT Y");       snprintf(values[3], 48, "< %s >", st->invert_y ? "ON" : "OFF");
+            snprintf(labels[4], 48, "DEADZONE");       snprintf(values[4], 48, "%d%%", (int)(st->gamepad_deadzone * 100.0f + 0.5f)); sliders[4] = (st->gamepad_deadzone - 0.05f) / 0.45f;
+            snprintf(labels[5], 48, "GAMEPAD");        snprintf(values[5], 48, "%.20s", st->gamepad_name[0] ? st->gamepad_name : "NONE DETECTED");
+            snprintf(labels[6], 48, "RESET DEFAULTS"); centered[6] = 1;
+            snprintf(labels[7], 48, "BACK");           centered[7] = 1;
         } else {
             row_count = 14;
             for (int a = 0; a < 12; a++) {
@@ -541,6 +544,8 @@ static void render_settings_menu(const BwSettingsMenuState* st) {
     float font_sz = 1.45f;
     if (st->mode == BW_UI_DISPLAY) {
         row_y0 = 86.0f; row_step = 24.5f; font_sz = 1.32f;
+    } else if (st->mode == BW_UI_CONTROLS && st->ctrl_tab == 0) {
+        row_y0 = 114.0f; row_step = 28.0f; font_sz = 1.35f;
     } else if (st->mode == BW_UI_CONTROLS && st->ctrl_tab == 1) {
         row_y0 = 114.0f; row_step = 19.5f; font_sz = 1.18f;
     }
@@ -596,7 +601,7 @@ static void render_settings_menu(const BwSettingsMenuState* st) {
                  st->ps1_region_label[0] ? st->ps1_region_label : "NONE");
         desc = desc_buf;
     } else if (st->mode == BW_UI_CONTROLS && st->ctrl_tab == 0) {
-        desc = "ON-SCREEN KEYBOARD SAFE (RAW-MOUSE TURN DISABLED)";
+        desc = "FREE MOUSE-LOOK AUTO-PAUSES WHEN WINDOWS OSK IS OPEN";
     } else if (st->mode == BW_UI_MODS) {
         snprintf(desc_buf, sizeof(desc_buf), "PACKS IN mods/: %d   |   PUT WAV/OGG/PNG/XAR IN mods/<pack>/",
                  st->mod_pack_count);

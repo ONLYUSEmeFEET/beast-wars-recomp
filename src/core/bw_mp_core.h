@@ -65,6 +65,7 @@ void bw_input_enable_dpi_once(void);
 void bw_input_attach_wndproc(HWND hwnd);
 void bw_input_poll_gamepad_main_thread(void);
 uint32_t bw_input_get_gamepad_ui_mask(void);
+const char* bw_input_get_active_pad_name(void);
 
 #ifdef __cplusplus
 }
