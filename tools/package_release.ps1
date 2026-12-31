@@ -1,7 +1,7 @@
 # Packages a clean, asset-free Windows x86 release zip for GitHub Releases & RecompLauncher.
 # Contains ZERO copyrighted retail game assets and ZERO user beastwars.ini configs.
 param(
-    [string]$Version = "0.2.0",
+    [string]$Version = "0.2.3",
     [switch]$ScanVT
 )
 
