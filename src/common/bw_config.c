@@ -101,6 +101,7 @@ void bw_config_defaults(BwRuntimeConfig* cfg) {
     cfg->cli_net_host     = 0;
     cfg->cli_net_join     = 0;
     cfg->cli_net_port     = 27960;
+    cfg->cli_verify_menu[0] = '\0';
     snprintf(cfg->cli_net_ip, sizeof(cfg->cli_net_ip), "127.0.0.1");
 }
 

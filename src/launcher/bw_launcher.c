@@ -151,6 +151,8 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
             cfg.cli_multi_instance = 1;
         } else if (strcmp(argv[i], "--verify-frames") == 0 && i + 1 < argc) {
             cfg.cli_verify_frames = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--verify-menu") == 0 && i + 1 < argc) {
+            snprintf(cfg.cli_verify_menu, sizeof(cfg.cli_verify_menu), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--screenshot-dir") == 0 && i + 1 < argc) {
             snprintf(cfg.screenshot_dir, sizeof(cfg.screenshot_dir), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--msaa") == 0 && i + 1 < argc) {
@@ -380,7 +382,8 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
     sei.lpVerb       = "open";
     sei.lpFile       = dst_exe;
     sei.lpDirectory  = cfg.runtime_dir;
-    sei.nShow        = SW_SHOWNORMAL;
+    sei.nShow        = (s_headless || (getenv("BW_HEADLESS") && strcmp(getenv("BW_HEADLESS"), "1") == 0))
+                       ? SW_HIDE : SW_SHOWNORMAL;
 
     if (!ShellExecuteExA(&sei) || !sei.hProcess) {
         DeleteFileA(launch_cfg_path);

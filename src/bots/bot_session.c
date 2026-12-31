@@ -1062,8 +1062,8 @@ static int run_modal_skirmish_hub(int start_tab) {
                             }
                         } else if (lx >= 80.0f && lx <= 560.0f) {
                             for (int row = 0; row < max_rows; row++) {
-                                float ry = 82.0f + row * 31.0f;
-                                if (ly >= ry && ly <= ry + 24.0f) {
+                                float ry = 82.0f + row * 33.0f;
+                                if (ly >= ry && ly <= ry + 26.0f) {
                                     g_bw_hud.hub_cursor = row;
                                     if (mouse_clicked) {
                                         if (g_bw_hud.hub_tab == 0 && row < 8) delta = (lx < 320.0f) ? -1 : 1;
@@ -1640,6 +1640,61 @@ void bw_bots_on_frame_tick(void) {
     }
 
     ensure_bot_user32();
+
+    /* Mute retail DirectSound SFX during automated --verify-frames runs unless BW_TEST_AUDIO=1 */
+    if (cfg && cfg->cli_verify_frames > 0) {
+        const char* ta = getenv("BW_TEST_AUDIO");
+        if (!(ta && strcmp(ta, "1") == 0)) {
+            ((void (__cdecl *)(int, uint32_t))0x00487e90u)(2, 0u);
+        }
+        /* Optional automated menu capture trigger via --verify-menu <page> */
+        if (cfg->cli_verify_menu[0]) {
+            static int s_vmenu_ticks = 0;
+            static int s_vmenu_opened = 0;
+            int16_t gs_vm = *(volatile int16_t*)0x00508c8cu;
+            if (!s_vmenu_opened && (gs_vm == 2 || gs_vm == 4)) {
+                s_vmenu_ticks++;
+                if (s_vmenu_ticks >= 12) {
+                    const char* m = cfg->cli_verify_menu;
+                    s_vmenu_opened = 1;
+                    if (_stricmp(m, "skirmish") == 0) {
+                        g_bw_hud.hub_open = 1;
+                        g_bw_hud.hub_tab = 0;
+                        g_bw_hud.hub_cursor = 0;
+                        if (g_bw_hud.frag_limit <= 0) g_bw_hud.frag_limit = 15;
+                        if (g_bw_hud.num_bots <= 0)   g_bw_hud.num_bots = 3;
+                        if (g_bw_hud.selected_map <= 0) g_bw_hud.selected_map = 1;
+                        g_bw_hud.difficulty = BW_DIFF_NORMAL;
+                        for (int bi = 0; bi < 3; bi++) g_bw_hud.bot_chars[bi] = -1;
+                    } else if (_stricmp(m, "pause") == 0) {
+                        bw_settings_menu_open_page(BW_UI_PAUSE);
+                    } else if (_stricmp(m, "hub") == 0) {
+                        bw_settings_menu_open_page(BW_UI_HUB);
+                    } else if (_stricmp(m, "video") == 0) {
+                        bw_settings_menu_open_page(BW_UI_DISPLAY);
+                    } else if (_stricmp(m, "world") == 0) {
+                        bw_settings_menu_open_page(BW_UI_DISPLAY_WORLD);
+                    } else if (_stricmp(m, "gfx") == 0) {
+                        bw_settings_menu_open_page(BW_UI_GFX_FX);
+                    } else if (_stricmp(m, "audio") == 0) {
+                        bw_settings_menu_open_page(BW_UI_AUDIO);
+                    } else if (_stricmp(m, "controls") == 0) {
+                        bw_settings_menu_open_page(BW_UI_CONTROLS);
+                    } else if (_stricmp(m, "keybinds") == 0) {
+                        bw_settings_menu_open_page(BW_UI_KEYBINDS_1);
+                    } else if (_stricmp(m, "keybinds2") == 0) {
+                        bw_settings_menu_open_page(BW_UI_KEYBINDS_2);
+                    } else if (_stricmp(m, "gameplay") == 0) {
+                        bw_settings_menu_open_page(BW_UI_GAMEPLAY);
+                    } else if (_stricmp(m, "cheats") == 0) {
+                        bw_settings_menu_open_page(BW_UI_CHEATS);
+                    } else if (_stricmp(m, "mods") == 0) {
+                        bw_settings_menu_open_page(BW_UI_MODS);
+                    }
+                }
+            }
+        }
+    }
 
     /* Function-key Debug & Cheat hotkeys (F2-F8, disabled under automated --verify-frames) */
     if (!cfg || cfg->cli_verify_frames == 0) {

@@ -1,74 +1,337 @@
 #include "ui/skirmish_ui.h"
+#include "renderer/bw_mr_types.h"
 #include <windows.h>
 #include <GL/gl.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
-/* Compact 5x7 uppercase/digit/symbol bitmap font (each byte = 5-bit row, 7 rows) */
-static void get_glyph_5x7(char ch, uint8_t rows[7]) {
-    memset(rows, 0, 7);
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F
+#endif
+
+/* ============================================================================
+ * Native 1998 Beast Wars MR_FONT extractor + bold 8x9 fallback atlas
+ *   Verified BW.EXE globals:
+ *     0x004af8f0: MR_TEXTURE* fi_font_sprite (u0=+0x04, v0=+0x05, tpage_id=+0x0a)
+ *     0x004af8f4: MR_FONT_CHAR_INFO* fi_font_info (4 bytes {x,y,w,pad} from 0x20)
+ *     0x004af8f8: uint8_t fi_font_height (9)
+ * ============================================================================ */
+
+#define BW_ATLAS_COLS  16
+#define BW_ATLAS_ROWS  6
+#define BW_GLYPH_W     8
+#define BW_GLYPH_H     9
+#define BW_CELL_W      12
+#define BW_CELL_H      13
+#define BW_PAD_X       2
+#define BW_PAD_Y       2
+#define BW_ATLAS_W     (BW_ATLAS_COLS * BW_CELL_W) /* 192 */
+#define BW_ATLAS_H     (BW_ATLAS_ROWS * BW_CELL_H) /* 78  */
+#define BW_FONT_ADV    8.4f
+
+typedef void (__cdecl *BwLogFn_t)(const char* fmt, ...);
+
+static GLuint   s_font_outline_tex = 0;
+static GLuint   s_font_fill_tex    = 0;
+static uint32_t s_font_sig         = 0xFFFFFFFFu;
+static int      s_font_logged      = 0;
+static int      s_font_used_native = 0;
+
+static void ui_log(const char* fmt, ...) {
+    static BwLogFn_t s_log = NULL;
+    static int s_checked = 0;
+    if (!s_checked) {
+        s_checked = 1;
+        HMODULE h = GetModuleHandleA("bw_mp_core.dll");
+        if (h) s_log = (BwLogFn_t)GetProcAddress(h, "BwCore_Log");
+    }
+    if (!s_log) return;
+    char buf[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    s_log("%s", buf);
+}
+
+/* Bold 8x9 uppercase/digit/symbol fallback glyphs matching Beast Wars' chunky pixel weight */
+static void get_fallback_glyph_8x9(char ch, uint8_t rows[BW_GLYPH_H]) {
+    memset(rows, 0, BW_GLYPH_H);
     ch = (char)toupper((unsigned char)ch);
     switch (ch) {
-        case 'A': { static const uint8_t g[7]={0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}; memcpy(rows,g,7); break; }
-        case 'B': { static const uint8_t g[7]={0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}; memcpy(rows,g,7); break; }
-        case 'C': { static const uint8_t g[7]={0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}; memcpy(rows,g,7); break; }
-        case 'D': { static const uint8_t g[7]={0x1E,0x11,0x11,0x11,0x11,0x11,0x1E}; memcpy(rows,g,7); break; }
-        case 'E': { static const uint8_t g[7]={0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}; memcpy(rows,g,7); break; }
-        case 'F': { static const uint8_t g[7]={0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}; memcpy(rows,g,7); break; }
-        case 'G': { static const uint8_t g[7]={0x0E,0x11,0x10,0x13,0x11,0x11,0x0F}; memcpy(rows,g,7); break; }
-        case 'H': { static const uint8_t g[7]={0x11,0x11,0x11,0x1F,0x11,0x11,0x11}; memcpy(rows,g,7); break; }
-        case 'I': { static const uint8_t g[7]={0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}; memcpy(rows,g,7); break; }
-        case 'J': { static const uint8_t g[7]={0x07,0x02,0x02,0x02,0x12,0x12,0x0C}; memcpy(rows,g,7); break; }
-        case 'K': { static const uint8_t g[7]={0x11,0x12,0x14,0x18,0x14,0x12,0x11}; memcpy(rows,g,7); break; }
-        case 'L': { static const uint8_t g[7]={0x10,0x10,0x10,0x10,0x10,0x10,0x1F}; memcpy(rows,g,7); break; }
-        case 'M': { static const uint8_t g[7]={0x11,0x1B,0x15,0x15,0x11,0x11,0x11}; memcpy(rows,g,7); break; }
-        case 'N': { static const uint8_t g[7]={0x11,0x19,0x15,0x13,0x11,0x11,0x11}; memcpy(rows,g,7); break; }
-        case 'O': { static const uint8_t g[7]={0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}; memcpy(rows,g,7); break; }
-        case 'P': { static const uint8_t g[7]={0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}; memcpy(rows,g,7); break; }
-        case 'Q': { static const uint8_t g[7]={0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}; memcpy(rows,g,7); break; }
-        case 'R': { static const uint8_t g[7]={0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}; memcpy(rows,g,7); break; }
-        case 'S': { static const uint8_t g[7]={0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}; memcpy(rows,g,7); break; }
-        case 'T': { static const uint8_t g[7]={0x1F,0x04,0x04,0x04,0x04,0x04,0x04}; memcpy(rows,g,7); break; }
-        case 'U': { static const uint8_t g[7]={0x11,0x11,0x11,0x11,0x11,0x11,0x0E}; memcpy(rows,g,7); break; }
-        case 'V': { static const uint8_t g[7]={0x11,0x11,0x11,0x11,0x11,0x0A,0x04}; memcpy(rows,g,7); break; }
-        case 'W': { static const uint8_t g[7]={0x11,0x11,0x11,0x15,0x15,0x1B,0x11}; memcpy(rows,g,7); break; }
-        case 'X': { static const uint8_t g[7]={0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}; memcpy(rows,g,7); break; }
-        case 'Y': { static const uint8_t g[7]={0x11,0x11,0x0A,0x04,0x04,0x04,0x04}; memcpy(rows,g,7); break; }
-        case 'Z': { static const uint8_t g[7]={0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}; memcpy(rows,g,7); break; }
-        case '0': { static const uint8_t g[7]={0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}; memcpy(rows,g,7); break; }
-        case '1': { static const uint8_t g[7]={0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}; memcpy(rows,g,7); break; }
-        case '2': { static const uint8_t g[7]={0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}; memcpy(rows,g,7); break; }
-        case '3': { static const uint8_t g[7]={0x1E,0x01,0x01,0x0E,0x01,0x01,0x1E}; memcpy(rows,g,7); break; }
-        case '4': { static const uint8_t g[7]={0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}; memcpy(rows,g,7); break; }
-        case '5': { static const uint8_t g[7]={0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}; memcpy(rows,g,7); break; }
-        case '6': { static const uint8_t g[7]={0x0E,0x10,0x1E,0x11,0x11,0x11,0x0E}; memcpy(rows,g,7); break; }
-        case '7': { static const uint8_t g[7]={0x1F,0x01,0x02,0x04,0x08,0x08,0x08}; memcpy(rows,g,7); break; }
-        case '8': { static const uint8_t g[7]={0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}; memcpy(rows,g,7); break; }
-        case '9': { static const uint8_t g[7]={0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}; memcpy(rows,g,7); break; }
-        case ':': { static const uint8_t g[7]={0x00,0x04,0x04,0x00,0x04,0x04,0x00}; memcpy(rows,g,7); break; }
-        case '-': { static const uint8_t g[7]={0x00,0x00,0x00,0x1F,0x00,0x00,0x00}; memcpy(rows,g,7); break; }
-        case '/': { static const uint8_t g[7]={0x01,0x02,0x02,0x04,0x08,0x08,0x10}; memcpy(rows,g,7); break; }
-        case '(': { static const uint8_t g[7]={0x02,0x04,0x08,0x08,0x08,0x04,0x02}; memcpy(rows,g,7); break; }
-        case ')': { static const uint8_t g[7]={0x08,0x04,0x02,0x02,0x02,0x04,0x08}; memcpy(rows,g,7); break; }
-        case '<': { static const uint8_t g[7]={0x02,0x04,0x08,0x10,0x08,0x04,0x02}; memcpy(rows,g,7); break; }
-        case '>': { static const uint8_t g[7]={0x08,0x04,0x02,0x01,0x02,0x04,0x08}; memcpy(rows,g,7); break; }
-        case '.': { static const uint8_t g[7]={0x00,0x00,0x00,0x00,0x00,0x04,0x04}; memcpy(rows,g,7); break; }
-        case '[': { static const uint8_t g[7]={0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}; memcpy(rows,g,7); break; }
-        case ']': { static const uint8_t g[7]={0x0E,0x02,0x02,0x02,0x02,0x02,0x0E}; memcpy(rows,g,7); break; }
-        case ';': { static const uint8_t g[7]={0x00,0x04,0x04,0x00,0x04,0x04,0x08}; memcpy(rows,g,7); break; }
-        case ',': { static const uint8_t g[7]={0x00,0x00,0x00,0x00,0x04,0x04,0x08}; memcpy(rows,g,7); break; }
-        case '=': { static const uint8_t g[7]={0x00,0x00,0x1F,0x00,0x1F,0x00,0x00}; memcpy(rows,g,7); break; }
-        case '+': { static const uint8_t g[7]={0x00,0x04,0x04,0x1F,0x04,0x04,0x00}; memcpy(rows,g,7); break; }
-        case '*': { static const uint8_t g[7]={0x00,0x15,0x0E,0x1F,0x0E,0x15,0x00}; memcpy(rows,g,7); break; }
-        case '\'':{ static const uint8_t g[7]={0x04,0x04,0x08,0x00,0x00,0x00,0x00}; memcpy(rows,g,7); break; }
-        case '\\':{ static const uint8_t g[7]={0x10,0x08,0x08,0x04,0x02,0x02,0x01}; memcpy(rows,g,7); break; }
-        case '`': { static const uint8_t g[7]={0x08,0x04,0x00,0x00,0x00,0x00,0x00}; memcpy(rows,g,7); break; }
+        case 'A': { static const uint8_t g[9]={0x18,0x3C,0x66,0x66,0x7E,0x7E,0x66,0x66,0x00}; memcpy(rows,g,9); break; }
+        case 'B': { static const uint8_t g[9]={0x7C,0x66,0x66,0x7C,0x7E,0x66,0x66,0x7C,0x00}; memcpy(rows,g,9); break; }
+        case 'C': { static const uint8_t g[9]={0x3C,0x66,0x60,0x60,0x60,0x60,0x66,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case 'D': { static const uint8_t g[9]={0x78,0x6C,0x66,0x66,0x66,0x66,0x6C,0x78,0x00}; memcpy(rows,g,9); break; }
+        case 'E': { static const uint8_t g[9]={0x7E,0x60,0x60,0x7C,0x7C,0x60,0x60,0x7E,0x00}; memcpy(rows,g,9); break; }
+        case 'F': { static const uint8_t g[9]={0x7E,0x60,0x60,0x7C,0x7C,0x60,0x60,0x60,0x00}; memcpy(rows,g,9); break; }
+        case 'G': { static const uint8_t g[9]={0x3C,0x66,0x60,0x60,0x6E,0x66,0x66,0x3E,0x00}; memcpy(rows,g,9); break; }
+        case 'H': { static const uint8_t g[9]={0x66,0x66,0x66,0x7E,0x7E,0x66,0x66,0x66,0x00}; memcpy(rows,g,9); break; }
+        case 'I': { static const uint8_t g[9]={0x3C,0x18,0x18,0x18,0x18,0x18,0x18,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case 'J': { static const uint8_t g[9]={0x1E,0x0C,0x0C,0x0C,0x0C,0x6C,0x6C,0x38,0x00}; memcpy(rows,g,9); break; }
+        case 'K': { static const uint8_t g[9]={0x66,0x6C,0x78,0x70,0x78,0x6C,0x66,0x66,0x00}; memcpy(rows,g,9); break; }
+        case 'L': { static const uint8_t g[9]={0x60,0x60,0x60,0x60,0x60,0x60,0x7E,0x7E,0x00}; memcpy(rows,g,9); break; }
+        case 'M': { static const uint8_t g[9]={0xC6,0xEE,0xFE,0xD6,0xC6,0xC6,0xC6,0xC6,0x00}; memcpy(rows,g,9); break; }
+        case 'N': { static const uint8_t g[9]={0x66,0x76,0x7E,0x7E,0x6E,0x66,0x66,0x66,0x00}; memcpy(rows,g,9); break; }
+        case 'O': { static const uint8_t g[9]={0x3C,0x66,0x66,0x66,0x66,0x66,0x66,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case 'P': { static const uint8_t g[9]={0x7C,0x66,0x66,0x7C,0x60,0x60,0x60,0x60,0x00}; memcpy(rows,g,9); break; }
+        case 'Q': { static const uint8_t g[9]={0x3C,0x66,0x66,0x66,0x66,0x6E,0x3C,0x0E,0x00}; memcpy(rows,g,9); break; }
+        case 'R': { static const uint8_t g[9]={0x7C,0x66,0x66,0x7C,0x78,0x6C,0x66,0x66,0x00}; memcpy(rows,g,9); break; }
+        case 'S': { static const uint8_t g[9]={0x3E,0x60,0x60,0x3C,0x06,0x06,0x06,0x7C,0x00}; memcpy(rows,g,9); break; }
+        case 'T': { static const uint8_t g[9]={0x7E,0x7E,0x18,0x18,0x18,0x18,0x18,0x18,0x00}; memcpy(rows,g,9); break; }
+        case 'U': { static const uint8_t g[9]={0x66,0x66,0x66,0x66,0x66,0x66,0x66,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case 'V': { static const uint8_t g[9]={0x66,0x66,0x66,0x66,0x66,0x3C,0x3C,0x18,0x00}; memcpy(rows,g,9); break; }
+        case 'W': { static const uint8_t g[9]={0xC6,0xC6,0xC6,0xC6,0xD6,0xFE,0xEE,0xC6,0x00}; memcpy(rows,g,9); break; }
+        case 'X': { static const uint8_t g[9]={0x66,0x66,0x3C,0x18,0x3C,0x66,0x66,0x66,0x00}; memcpy(rows,g,9); break; }
+        case 'Y': { static const uint8_t g[9]={0x66,0x66,0x66,0x3C,0x18,0x18,0x18,0x18,0x00}; memcpy(rows,g,9); break; }
+        case 'Z': { static const uint8_t g[9]={0x7E,0x7E,0x0C,0x18,0x30,0x60,0x7E,0x7E,0x00}; memcpy(rows,g,9); break; }
+        case '0': { static const uint8_t g[9]={0x3C,0x66,0x6E,0x76,0x66,0x66,0x66,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case '1': { static const uint8_t g[9]={0x18,0x38,0x78,0x18,0x18,0x18,0x18,0x7E,0x00}; memcpy(rows,g,9); break; }
+        case '2': { static const uint8_t g[9]={0x3C,0x66,0x06,0x0C,0x18,0x30,0x60,0x7E,0x00}; memcpy(rows,g,9); break; }
+        case '3': { static const uint8_t g[9]={0x3C,0x66,0x06,0x1C,0x06,0x06,0x66,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case '4': { static const uint8_t g[9]={0x0C,0x1C,0x3C,0x6C,0x7E,0x7E,0x0C,0x0C,0x00}; memcpy(rows,g,9); break; }
+        case '5': { static const uint8_t g[9]={0x7E,0x60,0x60,0x7C,0x06,0x06,0x66,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case '6': { static const uint8_t g[9]={0x3C,0x60,0x60,0x7C,0x66,0x66,0x66,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case '7': { static const uint8_t g[9]={0x7E,0x7E,0x06,0x0C,0x18,0x18,0x18,0x18,0x00}; memcpy(rows,g,9); break; }
+        case '8': { static const uint8_t g[9]={0x3C,0x66,0x66,0x3C,0x66,0x66,0x66,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case '9': { static const uint8_t g[9]={0x3C,0x66,0x66,0x3E,0x06,0x06,0x0C,0x38,0x00}; memcpy(rows,g,9); break; }
+        case ':': { static const uint8_t g[9]={0x00,0x18,0x18,0x00,0x00,0x18,0x18,0x00,0x00}; memcpy(rows,g,9); break; }
+        case ';': { static const uint8_t g[9]={0x00,0x18,0x18,0x00,0x00,0x18,0x18,0x30,0x00}; memcpy(rows,g,9); break; }
+        case '.': { static const uint8_t g[9]={0x00,0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x00}; memcpy(rows,g,9); break; }
+        case ',': { static const uint8_t g[9]={0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x30,0x00}; memcpy(rows,g,9); break; }
+        case '-': { static const uint8_t g[9]={0x00,0x00,0x00,0x7E,0x7E,0x00,0x00,0x00,0x00}; memcpy(rows,g,9); break; }
+        case '_': { static const uint8_t g[9]={0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x7E,0x00}; memcpy(rows,g,9); break; }
+        case '/': { static const uint8_t g[9]={0x06,0x06,0x0C,0x18,0x18,0x30,0x60,0x60,0x00}; memcpy(rows,g,9); break; }
+        case '\\':{ static const uint8_t g[9]={0x60,0x60,0x30,0x18,0x18,0x0C,0x06,0x06,0x00}; memcpy(rows,g,9); break; }
+        case '+': { static const uint8_t g[9]={0x00,0x18,0x18,0x7E,0x7E,0x18,0x18,0x00,0x00}; memcpy(rows,g,9); break; }
+        case '=': { static const uint8_t g[9]={0x00,0x00,0x7E,0x00,0x00,0x7E,0x00,0x00,0x00}; memcpy(rows,g,9); break; }
+        case '*': { static const uint8_t g[9]={0x00,0x66,0x3C,0x7E,0x3C,0x66,0x00,0x00,0x00}; memcpy(rows,g,9); break; }
+        case '%': { static const uint8_t g[9]={0x62,0x66,0x0C,0x18,0x30,0x66,0x46,0x00,0x00}; memcpy(rows,g,9); break; }
+        case '!': { static const uint8_t g[9]={0x18,0x18,0x18,0x18,0x18,0x00,0x18,0x18,0x00}; memcpy(rows,g,9); break; }
+        case '&': { static const uint8_t g[9]={0x38,0x6C,0x38,0x76,0xCC,0xCC,0x7E,0x00,0x00}; memcpy(rows,g,9); break; }
+        case '>': { static const uint8_t g[9]={0x30,0x38,0x1C,0x0E,0x1C,0x38,0x30,0x00,0x00}; memcpy(rows,g,9); break; }
+        case '<': { static const uint8_t g[9]={0x0C,0x1C,0x38,0x70,0x38,0x1C,0x0C,0x00,0x00}; memcpy(rows,g,9); break; }
+        case '(': { static const uint8_t g[9]={0x0C,0x18,0x30,0x30,0x30,0x30,0x18,0x0C,0x00}; memcpy(rows,g,9); break; }
+        case ')': { static const uint8_t g[9]={0x30,0x18,0x0C,0x0C,0x0C,0x0C,0x18,0x30,0x00}; memcpy(rows,g,9); break; }
+        case '[': { static const uint8_t g[9]={0x3C,0x30,0x30,0x30,0x30,0x30,0x30,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case ']': { static const uint8_t g[9]={0x3C,0x0C,0x0C,0x0C,0x0C,0x0C,0x0C,0x3C,0x00}; memcpy(rows,g,9); break; }
+        case '\'':{ static const uint8_t g[9]={0x18,0x18,0x30,0x00,0x00,0x00,0x00,0x00,0x00}; memcpy(rows,g,9); break; }
+        case '`': { static const uint8_t g[9]={0x30,0x18,0x0C,0x00,0x00,0x00,0x00,0x00,0x00}; memcpy(rows,g,9); break; }
         default: break;
     }
 }
 
+static uint32_t extract_native_font_bitmap(uint8_t out_glyphs[96][BW_GLYPH_H], int* out_native_count) {
+    memset(out_glyphs, 0, 96 * BW_GLYPH_H);
+    *out_native_count = 0;
+
+    const uint8_t* te = *(const uint8_t* const*)0x004af8f0u;
+    const uint8_t* ci = *(const uint8_t* const*)0x004af8f4u;
+    uint8_t fh = *(const uint8_t*)0x004af8f8u;
+    if (fh == 0 || fh > BW_GLYPH_H) fh = BW_GLYPH_H;
+
+    MR_TEX_PAGE** pages = bw_tex_get_pages();
+    int native_ok = 0;
+    uint32_t sig = 2166136261u;
+    sig = (sig ^ (uint32_t)(uintptr_t)te) * 16777619u;
+    sig = (sig ^ (uint32_t)(uintptr_t)ci) * 16777619u;
+
+    if (te && ci && pages) {
+        uint8_t u0 = te[0x04];
+        uint8_t v0 = te[0x05];
+        uint8_t tpage_id = te[0x0a];
+        sig = (sig ^ ((uint32_t)tpage_id << 16 | (uint32_t)u0 << 8 | v0)) * 16777619u;
+
+        if (tpage_id < BW_NUM_TEX_PAGES && pages[tpage_id] != NULL) {
+            const uint16_t* pix = pages[tpage_id]->pixels;
+            int found = 0;
+            for (int c = 0x21; c < 0x7F; c++) {
+                int idx = c - 0x20;
+                int gx = (int)u0 + (int)ci[idx * 4 + 0];
+                int gy = (int)v0 + (int)ci[idx * 4 + 1];
+                int gw = (int)ci[idx * 4 + 2];
+                if (gw <= 0 || gw > BW_GLYPH_W) gw = BW_GLYPH_W;
+                if (gx < 0 || gy < 0 || gx + gw > BW_TEX_PAGE_DIM || gy + fh > BW_TEX_PAGE_DIM) continue;
+
+                uint8_t rows[BW_GLYPH_H];
+                memset(rows, 0, sizeof(rows));
+                int lit = 0;
+                for (int py = 0; py < fh; py++) {
+                    uint8_t row = 0;
+                    for (int px = 0; px < gw; px++) {
+                        uint16_t p = pix[(gy + py) * BW_TEX_PAGE_DIM + (gx + px)];
+                        uint32_t r5 = (p >> 10) & 31u;
+                        uint32_t g5 = (p >> 5) & 31u;
+                        uint32_t b5 = p & 31u;
+                        if (p != 0u && (r5 + g5 + b5 >= 10u)) {
+                            row |= (uint8_t)(1u << (7 - px));
+                            lit++;
+                        }
+                    }
+                    rows[py] = row;
+                    if (c == 'A' || c == '0' || c == 'M' || c == 'S') {
+                        sig = (sig ^ row) * 16777619u;
+                    }
+                }
+                if (lit > 0) {
+                    memcpy(out_glyphs[idx], rows, BW_GLYPH_H);
+                    found++;
+                }
+            }
+            if (found >= 26) {
+                native_ok = found;
+            }
+        }
+    }
+
+    /* Override punctuation glyphs where retail Beast Wars VRAM atlas stores foreign/corrupt symbols
+     * (verified live: '%' -> accented 'a', '-' -> dotted mark in tpage 10) */
+    {
+        static const char k_override_syms[] = { '%', '-', '/', '>', '<', '&', ':' };
+        for (size_t k = 0; k < sizeof(k_override_syms); k++) {
+            char ch = k_override_syms[k];
+            int idx = (unsigned char)ch - 0x20;
+            get_fallback_glyph_8x9(ch, out_glyphs[idx]);
+        }
+    }
+
+    /* Fill any missing symbols (or full atlas before VRAM font loads) with matching 8x9 glyphs */
+    for (int i = 1; i < 95; i++) {
+        int any = 0;
+        for (int py = 0; py < BW_GLYPH_H; py++) any |= out_glyphs[i][py];
+        if (!any) {
+            char ch = (char)(0x20 + i);
+            if (ch >= 'a' && ch <= 'z') {
+                int uidx = (ch - 32) - 0x20;
+                memcpy(out_glyphs[i], out_glyphs[uidx], BW_GLYPH_H);
+                for (int py = 0; py < BW_GLYPH_H; py++) any |= out_glyphs[i][py];
+            }
+            if (!any) {
+                get_fallback_glyph_8x9(ch, out_glyphs[i]);
+            }
+        }
+    }
+
+    *out_native_count = native_ok;
+    return sig;
+}
+
+static void upload_atlas_rgba(GLuint* tex_id, const uint8_t* rgba) {
+    if (*tex_id == 0) {
+        glGenTextures(1, tex_id);
+    }
+    glBindTexture(GL_TEXTURE_2D, *tex_id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, BW_ATLAS_W, BW_ATLAS_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+}
+
+static void ensure_font_atlas(void) {
+    static uint8_t glyphs[96][BW_GLYPH_H];
+    int native_count = 0;
+
+    /* Fast probe when already initialized with native font */
+    const uint8_t* te = *(const uint8_t* const*)0x004af8f0u;
+    const uint8_t* ci = *(const uint8_t* const*)0x004af8f4u;
+    if (s_font_fill_tex != 0 && s_font_outline_tex != 0 && s_font_used_native && te && ci) {
+        return;
+    }
+
+    uint32_t sig = extract_native_font_bitmap(glyphs, &native_count);
+    if (s_font_fill_tex != 0 && s_font_outline_tex != 0 && sig == s_font_sig) {
+        return;
+    }
+    s_font_sig = sig;
+    s_font_used_native = (native_count >= 26) ? 1 : 0;
+
+    if (!s_font_logged && (s_font_used_native || te == NULL)) {
+        s_font_logged = s_font_used_native ? 1 : 0;
+        ui_log("[UI-Font] Built %s font atlas (native_glyphs=%d, te=%p, tpage=%d, uv=%d,%d)\n",
+               s_font_used_native ? "native BW MR_FONT" : "fallback 8x9",
+               native_count, (const void*)te,
+               te ? (int)te[0x0a] : -1,
+               te ? (int)te[0x04] : -1,
+               te ? (int)te[0x05] : -1);
+    }
+
+    static uint8_t fill_rgba[BW_ATLAS_W * BW_ATLAS_H * 4];
+    static uint8_t out_rgba[BW_ATLAS_W * BW_ATLAS_H * 4];
+    memset(fill_rgba, 0, sizeof(fill_rgba));
+    memset(out_rgba, 0, sizeof(out_rgba));
+
+    for (int idx = 0; idx < 96; idx++) {
+        int col = idx % BW_ATLAS_COLS;
+        int row = idx / BW_ATLAS_COLS;
+        int bx = col * BW_CELL_W;
+        int by = row * BW_CELL_H;
+
+        uint8_t mask[BW_CELL_H][BW_CELL_W];
+        memset(mask, 0, sizeof(mask));
+        for (int py = 0; py < BW_GLYPH_H; py++) {
+            uint8_t bits = glyphs[idx][py];
+            for (int px = 0; px < BW_GLYPH_W; px++) {
+                if (bits & (1u << (7 - px))) {
+                    mask[BW_PAD_Y + py][BW_PAD_X + px] = 1;
+                }
+            }
+        }
+
+        for (int cy = 0; cy < BW_CELL_H; cy++) {
+            for (int cx = 0; cx < BW_CELL_W; cx++) {
+                int ax = bx + cx;
+                int ay = by + cy;
+                int off = (ay * BW_ATLAS_W + ax) * 4;
+                if (mask[cy][cx]) {
+                    fill_rgba[off + 0] = 255;
+                    fill_rgba[off + 1] = 255;
+                    fill_rgba[off + 2] = 255;
+                    fill_rgba[off + 3] = 255;
+                }
+                int hit = 0;
+                for (int dy = -1; dy <= 1 && !hit; dy++) {
+                    int ny = cy + dy;
+                    if (ny < 0 || ny >= BW_CELL_H) continue;
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = cx + dx;
+                        if (nx < 0 || nx >= BW_CELL_W) continue;
+                        if (mask[ny][nx]) { hit = 1; break; }
+                    }
+                }
+                if (hit) {
+                    out_rgba[off + 0] = 255;
+                    out_rgba[off + 1] = 255;
+                    out_rgba[off + 2] = 255;
+                    out_rgba[off + 3] = 255;
+                }
+            }
+        }
+    }
+
+    upload_atlas_rgba(&s_font_outline_tex, out_rgba);
+    upload_atlas_rgba(&s_font_fill_tex, fill_rgba);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void bw_overlay_shutdown(void) {
+    if (s_font_outline_tex != 0) {
+        glDeleteTextures(1, &s_font_outline_tex);
+        s_font_outline_tex = 0;
+    }
+    if (s_font_fill_tex != 0) {
+        glDeleteTextures(1, &s_font_fill_tex);
+        s_font_fill_tex = 0;
+    }
+    s_font_sig = 0xFFFFFFFFu;
+    s_font_used_native = 0;
+    s_font_logged = 0;
+}
+
 static void draw_rect(float x, float y, float w, float h, float r, float g, float b, float a) {
+    glDisable(GL_TEXTURE_2D);
     glColor4f(r, g, b, a);
     glBegin(GL_QUADS);
     glVertex2f(x, y);
@@ -78,72 +341,109 @@ static void draw_rect(float x, float y, float w, float h, float r, float g, floa
     glEnd();
 }
 
-static void draw_text(float x, float y, float scale, const char* text, float r, float g, float b, float a) {
-    if (!text) return;
-    glColor4f(r, g, b, a);
+static void emit_text_quads(float x, float y, float scale, const char* text) {
+    float cx = x - (float)BW_PAD_X * scale;
+    float qy = y - (float)BW_PAD_Y * scale;
+    float qw = (float)BW_CELL_W * scale;
+    float qh = (float)BW_CELL_H * scale;
+    float adv = BW_FONT_ADV * scale;
+
     glBegin(GL_QUADS);
-    float cx = x;
     for (const char* p = text; *p; p++) {
-        uint8_t rows[7];
-        get_glyph_5x7(*p, rows);
-        for (int ry = 0; ry < 7; ry++) {
-            uint8_t bits = rows[ry];
-            for (int rx = 0; rx < 5; rx++) {
-                if (bits & (1u << (4 - rx))) {
-                    float px = cx + rx * scale;
-                    float py = y + ry * scale;
-                    glVertex2f(px, py);
-                    glVertex2f(px + scale, py);
-                    glVertex2f(px + scale, py + scale);
-                    glVertex2f(px, py + scale);
-                }
-            }
+        unsigned char c = (unsigned char)*p;
+        if (c >= 0x21 && c < 0x7F) {
+            int idx = (int)c - 0x20;
+            int col = idx % BW_ATLAS_COLS;
+            int row = idx / BW_ATLAS_COLS;
+            float u0 = (float)(col * BW_CELL_W) / (float)BW_ATLAS_W;
+            float v0 = (float)(row * BW_CELL_H) / (float)BW_ATLAS_H;
+            float u1 = (float)((col + 1) * BW_CELL_W) / (float)BW_ATLAS_W;
+            float v1 = (float)((row + 1) * BW_CELL_H) / (float)BW_ATLAS_H;
+
+            glTexCoord2f(u0, v0); glVertex2f(cx,      qy);
+            glTexCoord2f(u1, v0); glVertex2f(cx + qw, qy);
+            glTexCoord2f(u1, v1); glVertex2f(cx + qw, qy + qh);
+            glTexCoord2f(u0, v1); glVertex2f(cx,      qy + qh);
         }
-        cx += 6.0f * scale;
+        cx += adv;
     }
     glEnd();
 }
 
+static void draw_text(float x, float y, float scale, const char* text, float r, float g, float b, float a) {
+    if (!text || !text[0]) return;
+    ensure_font_atlas();
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+
+    /* Pass 1: thick per-glyph black outline */
+    glBindTexture(GL_TEXTURE_2D, s_font_outline_tex);
+    glColor4f(0.0f, 0.0f, 0.0f, a);
+    emit_text_quads(x, y, scale, text);
+
+    /* Pass 2: crisp glyph fill */
+    glBindTexture(GL_TEXTURE_2D, s_font_fill_tex);
+    glColor4f(r, g, b, a);
+    emit_text_quads(x, y, scale, text);
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_TEXTURE_2D);
+}
+
 static float measure_text_w(const char* text, float scale) {
-    if (!text) return 0.0f;
+    if (!text || !text[0]) return 0.0f;
     size_t n = strlen(text);
-    return n > 0 ? ((float)n * 6.0f - 1.0f) * scale : 0.0f;
+    return ((float)n * BW_FONT_ADV - 1.5f) * scale;
 }
 
 static void draw_text_right(float right_x, float y, float scale, const char* text, float r, float g, float b, float a) {
-    float w = measure_text_w(text, scale);
-    draw_text(right_x - w, y, scale, text, r, g, b, a);
+    draw_text(right_x - measure_text_w(text, scale), y, scale, text, r, g, b, a);
 }
 
 static void draw_text_center(float cx, float y, float scale, const char* text, float r, float g, float b, float a) {
-    float w = measure_text_w(text, scale);
-    draw_text(cx - w * 0.5f, y, scale, text, r, g, b, a);
+    draw_text(cx - measure_text_w(text, scale) * 0.5f, y, scale, text, r, g, b, a);
+}
+
+static void draw_outlined_cursor(float mx, float my) {
+    draw_rect(mx - 4.0f, my - 4.0f, 8.0f, 8.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+    draw_rect(mx - 2.5f, my - 2.5f, 5.0f, 5.0f, 1.0f, 0.91f, 0.28f, 1.0f);
+}
+
+static void draw_slider_bar(float x, float y, float w, float h, float frac, int sel) {
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    draw_rect(x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, 0.0f, 0.0f, 0.0f, 0.95f);
+    draw_rect(x, y, w, h, 0.14f, 0.14f, 0.14f, 0.55f);
+    float fw = w * frac;
+    if (fw > 0.0f) {
+        draw_rect(x, y, fw, h,
+                  sel ? 1.00f : 0.96f,
+                  sel ? 0.91f : 0.96f,
+                  sel ? 0.28f : 0.96f,
+                  1.0f);
+    }
 }
 
 static void render_skirmish_hub(const BwSkirmishHudState* hud) {
     static const char* const diff_names[3] = { "EASY", "NORMAL", "HARD" };
     static const char* const kind_names[4] = { "OPEN", "HUMAN", "AI BOT", "CLOSED" };
 
-    /* Full translucent backdrop + centered modern panel */
-    draw_rect(0.0f, 0.0f, 640.0f, 480.0f, 0.03f, 0.04f, 0.08f, 0.90f);
-    draw_rect(58.0f, 12.0f, 524.0f, 452.0f, 0.28f, 0.45f, 0.74f, 0.88f);
-    draw_rect(60.0f, 14.0f, 520.0f, 448.0f, 0.06f, 0.09f, 0.15f, 0.97f);
-    draw_rect(60.0f, 14.0f, 520.0f, 30.0f, 0.12f, 0.22f, 0.40f, 1.0f);
-    draw_rect(60.0f, 44.0f, 520.0f, 2.0f,  0.88f, 0.70f, 0.22f, 0.95f);
-    draw_text_center(320.0f, 22.0f, 2.0f, "MULTIPLAYER", 1.0f, 0.92f, 0.35f, 1.0f);
+    /* Float directly over the live scene: zero scrim, zero modal box, zero hint bar */
+    draw_text_center(320.0f, 18.0f, 2.2f, "MULTIPLAYER", 1.00f, 0.91f, 0.28f, 1.0f);
 
-    /* 3 Hub Tab Pills: Y=[48..70], X=[80..560] */
     static const char* const k_tabs[3] = { "SKIRMISH", "HOST LAN", "JOIN LAN" };
     for (int t = 0; t < 3; t++) {
         float tx = 80.0f + (float)t * 160.0f;
         int act = (hud->hub_tab == t);
-        draw_rect(tx, 48.0f, 156.0f, 22.0f,
-                  act ? 0.22f : 0.09f, act ? 0.42f : 0.13f, act ? 0.72f : 0.21f, 0.96f);
         if (act) {
-            draw_rect(tx, 68.0f, 156.0f, 2.0f, 1.00f, 0.85f, 0.25f, 1.0f);
+            char buf[32];
+            snprintf(buf, sizeof(buf), "> %s", k_tabs[t]);
+            draw_text_center(tx + 78.0f, 50.0f, 1.45f, buf, 1.00f, 0.91f, 0.28f, 1.0f);
+        } else {
+            draw_text_center(tx + 78.0f, 50.0f, 1.45f, k_tabs[t], 0.85f, 0.85f, 0.85f, 1.0f);
         }
-        draw_text_center(tx + 78.0f, 54.0f, 1.30f, k_tabs[t],
-                         act ? 1.0f : 0.65f, act ? 0.94f : 0.72f, act ? 0.42f : 0.84f, 1.0f);
     }
 
     char labels[10][48];
@@ -157,160 +457,126 @@ static void render_skirmish_hub(const BwSkirmishHudState* hud) {
 
     if (hud->hub_tab == 0) {
         row_count = 10;
-        snprintf(labels[0], 48, "FIGHTER");    snprintf(values[0], 48, "< %s >", g_bw_char_names[cidx]);
-        snprintf(labels[1], 48, "ARENA");      snprintf(values[1], 48, "< %s >", g_bw_arenas[(unsigned)hud->selected_map % BW_ARENA_COUNT].name);
-        snprintf(labels[2], 48, "FRAG LIMIT"); snprintf(values[2], 48, "< %d >", hud->frag_limit);
-        snprintf(labels[3], 48, "BOT COUNT");  snprintf(values[3], 48, "< %d >", hud->num_bots);
+        snprintf(labels[0], 48, "FIGHTER");    snprintf(values[0], 48, "%s", g_bw_char_names[cidx]);
+        snprintf(labels[1], 48, "ARENA");      snprintf(values[1], 48, "%s", g_bw_arenas[(unsigned)hud->selected_map % BW_ARENA_COUNT].name);
+        snprintf(labels[2], 48, "FRAG LIMIT"); snprintf(values[2], 48, "%d", hud->frag_limit);
+        snprintf(labels[3], 48, "BOT COUNT");  snprintf(values[3], 48, "%d", hud->num_bots);
         for (int b = 0; b < 3; b++) {
             snprintf(labels[4 + b], 48, "BOT %d", b + 1);
             if (b + 1 > hud->num_bots) {
                 snprintf(values[4 + b], 48, "OFF");
             } else if (hud->bot_chars[b] < 0 || hud->bot_chars[b] >= BW_CHAR_COUNT) {
-                snprintf(values[4 + b], 48, "< RANDOM >");
+                snprintf(values[4 + b], 48, "RANDOM");
             } else {
-                snprintf(values[4 + b], 48, "< %s >", g_bw_char_names[hud->bot_chars[b]]);
+                snprintf(values[4 + b], 48, "%s", g_bw_char_names[hud->bot_chars[b]]);
             }
         }
-        snprintf(labels[7], 48, "BOT SKILL");  snprintf(values[7], 48, "< %s >", diff_names[(unsigned)hud->difficulty % 3u]);
-        snprintf(labels[8], 48, "START MATCH"); is_action[8] = 2; /* primary accent */
+        snprintf(labels[7], 48, "BOT SKILL");   snprintf(values[7], 48, "%s", diff_names[(unsigned)hud->difficulty % 3u]);
+        snprintf(labels[8], 48, "START MATCH"); is_action[8] = 2;
         snprintf(labels[9], 48, "BACK");        is_action[9] = 1;
     } else if (hud->hub_tab == 1) {
-        static const char* const p2_pad_names[3] = { "AUTO", "P2 GAMEPAD 1", "2 GAMEPADS" };
+        static const char* const p2_pad_names[3] = { "AUTO", "P2 PAD 1", "2 PADS" };
         row_count = 10;
-        snprintf(labels[0], 48, "FIGHTER");    snprintf(values[0], 48, "< %s >", g_bw_char_names[cidx]);
-        snprintf(labels[1], 48, "ARENA");      snprintf(values[1], 48, "< %s >", g_bw_arenas[(unsigned)hud->selected_map % BW_ARENA_COUNT].name);
-        snprintf(labels[2], 48, "FRAG LIMIT"); snprintf(values[2], 48, "< %d >", hud->frag_limit);
+        snprintf(labels[0], 48, "FIGHTER");    snprintf(values[0], 48, "%s", g_bw_char_names[cidx]);
+        snprintf(labels[1], 48, "ARENA");      snprintf(values[1], 48, "%s", g_bw_arenas[(unsigned)hud->selected_map % BW_ARENA_COUNT].name);
+        snprintf(labels[2], 48, "FRAG LIMIT"); snprintf(values[2], 48, "%d", hud->frag_limit);
         for (int s = 1; s < BW_MAX_SLOTS; s++) {
             int k = hud->net_slot_kind[s] & 3;
             snprintf(labels[2 + s], 48, "PLAYER %d", s + 1);
             if (k == 1) {
-                snprintf(values[2 + s], 48, "%s (%dms)", hud->net_slot_names[s], hud->net_slot_ping[s]);
+                snprintf(values[2 + s], 48, "%s %dms", hud->net_slot_names[s], hud->net_slot_ping[s]);
             } else {
-                snprintf(values[2 + s], 48, "< %s >", kind_names[k]);
+                snprintf(values[2 + s], 48, "%s", kind_names[k]);
             }
         }
-        snprintf(labels[6], 48, "P2 INPUT");   snprintf(values[6], 48, "< %s >", p2_pad_names[(unsigned)hud->net_p2_pad_mode % 3u]);
-        snprintf(labels[7], 48, "LAUNCH 2ND WINDOW"); is_action[7] = 1;
-        snprintf(labels[8], 48, "START HOST (PORT %u)", (unsigned)hud->net_port); is_action[8] = 2;
+        snprintf(labels[6], 48, "P2 INPUT");   snprintf(values[6], 48, "%s", p2_pad_names[(unsigned)hud->net_p2_pad_mode % 3u]);
+        snprintf(labels[7], 48, "LAUNCH 2ND SCREEN"); is_action[7] = 1;
+        snprintf(labels[8], 48, "START HOST"); is_action[8] = 2;
         snprintf(labels[9], 48, "BACK");       is_action[9] = 1;
     } else {
         row_count = 8;
-        snprintf(labels[0], 48, "FIGHTER");    snprintf(values[0], 48, "< %s >", g_bw_char_names[cidx]);
-        snprintf(labels[1], 48, "SERVER IP");  snprintf(values[1], 48, "%s%s", hud->net_ip_buf, hud->net_editing_ip ? "_" : "");
-        snprintf(labels[2], 48, "CONNECT");    is_action[2] = 2;
+        snprintf(labels[0], 48, "FIGHTER");   snprintf(values[0], 48, "%s", g_bw_char_names[cidx]);
+        snprintf(labels[1], 48, "SERVER IP"); snprintf(values[1], 48, "%s%s", hud->net_ip_buf, hud->net_editing_ip ? "_" : "");
+        snprintf(labels[2], 48, "CONNECT");   is_action[2] = 2;
         for (int r = 0; r < 4; r++) {
             snprintf(labels[3 + r], 48, "LAN GAME %d", r + 1);
             if (r < hud->lan_room_count) {
                 snprintf(values[3 + r], 48, "%s", hud->lan_room_desc[r]);
             } else {
-                snprintf(values[3 + r], 48, "SCANNING...");
+                snprintf(values[3 + r], 48, "SCANNING");
             }
         }
-        snprintf(labels[7], 48, "BACK");       is_action[7] = 1;
+        snprintf(labels[7], 48, "BACK");      is_action[7] = 1;
     }
 
+    const float font_sz = 1.55f;
     for (int i = 0; i < row_count; i++) {
-        float ry = 82.0f + i * 31.0f;
+        float ry = 82.0f + (float)i * 33.0f;
         int sel = (hud->hub_cursor == i);
         int dim = (hud->hub_tab == 0 && i >= 4 && i <= 6 && (i - 3) > hud->num_bots);
-        if (sel) {
-            if (is_action[i] == 2) {
-                draw_rect(80.0f, ry - 4.0f, 480.0f, 24.0f, 0.16f, 0.50f, 0.28f, 0.94f);
-                draw_rect(80.0f, ry - 4.0f, 4.0f,   24.0f, 0.50f, 1.00f, 0.58f, 1.0f);
+        float r = dim ? 0.70f : (sel ? 1.00f : 1.00f);
+        float g = dim ? 0.72f : (sel ? 0.91f : 1.00f);
+        float b = dim ? 0.76f : (sel ? 0.28f : 1.00f);
+        if (is_action[i]) {
+            if (sel) {
+                char buf[64];
+                snprintf(buf, sizeof(buf), "> %s", labels[i]);
+                draw_text_center(320.0f, ry + 4.0f, font_sz, buf, r, g, b, 1.0f);
             } else {
-                draw_rect(80.0f, ry - 4.0f, 480.0f, 24.0f, 0.22f, 0.38f, 0.64f, 0.90f);
-                draw_rect(80.0f, ry - 4.0f, 4.0f,   24.0f, 1.00f, 0.85f, 0.24f, 1.0f);
+                draw_text_center(320.0f, ry + 4.0f, font_sz, labels[i], r, g, b, 1.0f);
             }
         } else {
-            draw_rect(80.0f, ry - 4.0f, 480.0f, 24.0f,
-                      is_action[i] == 2 ? 0.09f : 0.08f,
-                      is_action[i] == 2 ? 0.22f : 0.11f,
-                      is_action[i] == 2 ? 0.14f : 0.18f, 0.60f);
-        }
-        float r = dim ? 0.42f : (sel ? 1.0f : 0.86f);
-        float g = dim ? 0.46f : (sel ? 0.96f : 0.90f);
-        float b = dim ? 0.54f : (sel ? 0.48f : 0.96f);
-        if (is_action[i]) {
-            draw_text_center(320.0f, ry + 2.0f, 1.45f, labels[i], r, g, b, 1.0f);
-        } else {
-            draw_text(96.0f, ry + 2.0f, 1.45f, labels[i], r, g, b, 1.0f);
+            if (sel) {
+                draw_text(64.0f, ry + 4.0f, font_sz, ">", r, g, b, 1.0f);
+            }
+            draw_text(88.0f, ry + 4.0f, font_sz, labels[i], r, g, b, 1.0f);
             if (values[i][0]) {
-                draw_text_right(546.0f, ry + 2.0f, 1.40f, values[i],
-                                dim ? 0.42f : 0.72f, dim ? 0.46f : 0.95f, dim ? 0.54f : 1.00f, 1.0f);
+                draw_text_right(556.0f, ry + 4.0f, font_sz, values[i], r, g, b, 1.0f);
             }
         }
     }
 
-    draw_rect(76.0f, 396.0f, 488.0f, 1.0f, 0.25f, 0.36f, 0.56f, 0.75f);
     if (hud->hub_tab != 0 && hud->net_status[0]) {
-        draw_text_center(320.0f, 405.0f, 1.15f, hud->net_status, 0.62f, 0.96f, 0.72f, 1.0f);
-    } else {
-        draw_text_center(320.0f, 405.0f, 1.10f, "Q/E/TAB: TABS   ARROWS: ADJUST   ENTER: SELECT   ESC: BACK", 0.68f, 0.78f, 0.90f, 1.0f);
-    }
-    if (hud->hub_tab != 0 && hud->net_status[0]) {
-        draw_text_center(320.0f, 430.0f, 1.08f, "Q/E/TAB: TABS   ARROWS: ADJUST   ENTER: SELECT   ESC: BACK", 0.64f, 0.74f, 0.86f, 1.0f);
+        draw_text_center(320.0f, 425.0f, 1.35f, hud->net_status, 1.00f, 1.00f, 1.00f, 1.0f);
     }
     if (hud->hub_mouse_valid) {
-        draw_rect(hud->hub_mouse_x - 3.0f, hud->hub_mouse_y - 3.0f, 6.0f, 6.0f, 1.0f, 0.92f, 0.35f, 0.95f);
+        draw_outlined_cursor(hud->hub_mouse_x, hud->hub_mouse_y);
     }
 }
 
 static void render_arena_hud(const BwSkirmishHudState* hud) {
-    /* Zero permanent top bar UI – keep BW.EXE's native 1998 HUD (bottom-right frags, top-right enemy HP bar)
-     * 100% unobstructed. Only render compact 3-line kill feed, F1 scoreboard, and ESC menu when needed. */
-    {
-        float ky = hud->dbg_hud_open ? 56.0f : 10.0f;
-        for (int i = 0; i < BW_KILL_FEED_COUNT; i++) {
-            if (hud->kill_feed[i].ticks <= 0 || !hud->kill_feed[i].text[0]) continue;
-            float fade = (hud->kill_feed[i].ticks < 30) ? ((float)hud->kill_feed[i].ticks / 30.0f) : 1.0f;
-            float cr = 0.86f, cg = 0.94f, cb = 1.00f;
-            if (hud->kill_feed[i].highlight == 1) { cr = 1.00f; cg = 0.90f; cb = 0.32f; }
-            else if (hud->kill_feed[i].highlight == 2) { cr = 1.00f; cg = 0.46f; cb = 0.42f; }
-            draw_rect(10.0f, ky, 250.0f, 15.0f, 0.04f, 0.06f, 0.10f, 0.65f * fade);
-            draw_text(15.0f, ky + 4.0f, 1.10f, hud->kill_feed[i].text, cr, cg, cb, fade);
-            ky += 17.0f;
-        }
+    float ky = 10.0f;
+    for (int i = 0; i < BW_KILL_FEED_COUNT; i++) {
+        if (hud->kill_feed[i].ticks <= 0 || !hud->kill_feed[i].text[0]) continue;
+        float fade = (hud->kill_feed[i].ticks < 30) ? ((float)hud->kill_feed[i].ticks / 30.0f) : 1.0f;
+        float cr = 1.00f, cg = 1.00f, cb = 1.00f;
+        if (hud->kill_feed[i].highlight == 1) { cr = 1.00f; cg = 0.91f; cb = 0.28f; }
+        else if (hud->kill_feed[i].highlight == 2) { cr = 1.00f; cg = 0.46f; cb = 0.42f; }
+        draw_text(14.0f, ky, 1.25f, hud->kill_feed[i].text, cr, cg, cb, fade);
+        ky += 18.0f;
     }
 
-    /* Phase 4B Match Flow Banners: Pre-Match 3-2-1, 3s Respawn Countdown, 1s Spawn Protection, Victory/Rematch */
     if (hud->match_over) {
-        draw_rect(100.0f, 108.0f, 440.0f, 68.0f, 0.08f, 0.09f, 0.14f, 0.94f);
-        draw_rect(100.0f, 108.0f, 440.0f, 36.0f, 0.36f, 0.28f, 0.08f, 0.96f);
         int ws = (hud->winner_slot >= 0 && hud->winner_slot < BW_MAX_SLOTS) ? hud->winner_slot : 0;
         char title_buf[64];
-        snprintf(title_buf, sizeof(title_buf), "VICTORY! %s WINS!",
+        snprintf(title_buf, sizeof(title_buf), "VICTORY %s",
                  hud->slot_names[ws][0] ? hud->slot_names[ws] : "PLAYER");
-        draw_text(132.0f, 120.0f, 1.85f, title_buf, 1.0f, 0.92f, 0.40f, 1.0f);
-        draw_text(146.0f, 154.0f, 1.35f, "ENTER : REMATCH   |   ESC : MENU", 0.86f, 0.95f, 1.0f, 1.0f);
+        draw_text_center(320.0f, 130.0f, 2.2f, title_buf, 1.00f, 0.91f, 0.28f, 1.0f);
     } else if (hud->prematch_ticks > 0) {
         int sec = (hud->prematch_ticks + 29) / 30;
         char pbuf[48];
         snprintf(pbuf, sizeof(pbuf), "MATCH STARTS IN %d", sec);
-        draw_rect(175.0f, 188.0f, 290.0f, 44.0f, 0.06f, 0.10f, 0.18f, 0.90f);
-        draw_rect(175.0f, 188.0f, 290.0f, 3.0f,  1.00f, 0.85f, 0.25f, 1.0f);
-        draw_text(204.0f, 203.0f, 2.0f, pbuf, 1.00f, 0.92f, 0.35f, 1.0f);
+        draw_text_center(320.0f, 200.0f, 2.0f, pbuf, 1.00f, 0.91f, 0.28f, 1.0f);
     } else if (hud->prematch_ticks <= 0 && hud->prematch_ticks > -24) {
-        draw_rect(240.0f, 188.0f, 160.0f, 44.0f, 0.06f, 0.18f, 0.10f, 0.86f);
-        draw_text(278.0f, 202.0f, 2.2f, "FIGHT!", 0.45f, 1.00f, 0.55f, 1.0f);
+        draw_text_center(320.0f, 200.0f, 2.4f, "FIGHT!", 1.00f, 0.91f, 0.28f, 1.0f);
     } else if (hud->human_respawn_ticks > 0) {
         int sec = (hud->human_respawn_ticks + 29) / 30;
         char rbuf[48];
-        snprintf(rbuf, sizeof(rbuf), "RESPAWNING IN %d...", sec);
-        draw_rect(175.0f, 196.0f, 290.0f, 42.0f, 0.22f, 0.05f, 0.06f, 0.90f);
-        draw_rect(175.0f, 196.0f, 290.0f, 3.0f,  0.96f, 0.28f, 0.24f, 1.0f);
-        draw_text(210.0f, 210.0f, 1.85f, rbuf, 1.00f, 0.84f, 0.45f, 1.0f);
+        snprintf(rbuf, sizeof(rbuf), "RESPAWNING IN %d", sec);
+        draw_text_center(320.0f, 206.0f, 1.9f, rbuf, 1.00f, 1.00f, 1.00f, 1.0f);
     } else if (hud->human_spawn_prot_ticks > 0) {
-        draw_rect(225.0f, 424.0f, 190.0f, 22.0f, 0.06f, 0.18f, 0.28f, 0.82f);
-        draw_text(242.0f, 430.0f, 1.25f, "SPAWN PROTECTION", 0.55f, 0.92f, 1.00f, 1.0f);
+        draw_text_center(320.0f, 430.0f, 1.35f, "SPAWN PROTECTION", 1.00f, 1.00f, 1.00f, 1.0f);
     }
-}
-
-static void draw_slider_bar(float x, float y, float w, float h, float frac, int sel) {
-    if (frac < 0.0f) frac = 0.0f;
-    if (frac > 1.0f) frac = 1.0f;
-    draw_rect(x, y, w, h, 0.10f, 0.14f, 0.22f, 0.95f);
-    draw_rect(x + 1.0f, y + 1.0f, (w - 2.0f) * frac, h - 2.0f,
-              sel ? 0.98f : 0.32f, sel ? 0.78f : 0.82f, sel ? 0.22f : 0.56f, 1.0f);
 }
 
 static void format_vk_name(int vk, char* out, size_t out_sz) {
@@ -370,59 +636,47 @@ static void format_vk_name(int vk, char* out, size_t out_sz) {
 static void render_settings_menu(const BwSettingsMenuState* st) {
     if (!st || st->mode == BW_UI_NONE) return;
 
-    /* Subtle dark vignette behind modal menus */
-    draw_rect(0.0f, 0.0f, 640.0f, 480.0f, 0.02f, 0.03f, 0.06f, 0.62f);
-
-    /* Generous modern panel: 520x412 centered (X=60..580, Y=34..446) */
-    float px = 60.0f, py = 34.0f, pw = 520.0f, ph = 412.0f;
-    draw_rect(px - 2.0f, py - 2.0f, pw + 4.0f, ph + 4.0f, 0.28f, 0.45f, 0.74f, 0.90f);
-    draw_rect(px, py, pw, ph, 0.05f, 0.07f, 0.13f, 0.96f);
-    draw_rect(px, py, pw, 40.0f, 0.11f, 0.20f, 0.38f, 0.98f);
-    draw_rect(px, py + 40.0f, pw, 2.0f, 0.88f, 0.70f, 0.22f, 0.95f);
-
     const char* title = "OPTIONS";
-    if (st->mode == BW_UI_PAUSE)         title = "PAUSED";
-    else if (st->mode == BW_UI_HUB)      title = "OPTIONS";
-    else if (st->mode == BW_UI_DISPLAY)  title = "VIDEO";
-    else if (st->mode == BW_UI_GFX_FX)   title = "GRAPHICS";
-    else if (st->mode == BW_UI_AUDIO)    title = "AUDIO";
-    else if (st->mode == BW_UI_CONTROLS) title = "CONTROLS";
-    else if (st->mode == BW_UI_GAMEPLAY) title = "GAMEPLAY";
-    else if (st->mode == BW_UI_MODS)     title = "MODS";
-    draw_text_center(px + pw * 0.5f, py + 12.0f, 2.1f, title, 1.00f, 0.90f, 0.34f, 1.0f);
+    if (st->mode == BW_UI_PAUSE)              title = "PAUSED";
+    else if (st->mode == BW_UI_HUB)           title = "OPTIONS";
+    else if (st->mode == BW_UI_DISPLAY)       title = "VIDEO";
+    else if (st->mode == BW_UI_DISPLAY_WORLD) title = "CAMERA & HUD";
+    else if (st->mode == BW_UI_GFX_FX)        title = "GRAPHICS";
+    else if (st->mode == BW_UI_AUDIO)         title = "AUDIO";
+    else if (st->mode == BW_UI_CONTROLS)      title = "CONTROLS";
+    else if (st->mode == BW_UI_KEYBINDS_1)    title = "KEYBINDS 1/2";
+    else if (st->mode == BW_UI_KEYBINDS_2)    title = "KEYBINDS 2/2";
+    else if (st->mode == BW_UI_GAMEPLAY)      title = "GAMEPLAY";
+    else if (st->mode == BW_UI_CHEATS)        title = "CHEATS";
+    else if (st->mode == BW_UI_MODS)          title = "MODS";
 
-    /* Sub-tab pills on Controls and Gameplay: Y=[82..106] */
-    if (st->mode == BW_UI_GAMEPLAY || st->mode == BW_UI_CONTROLS) {
-        int active_tab = (st->mode == BW_UI_GAMEPLAY) ? st->gp_tab : st->ctrl_tab;
-        const char* t0 = "GENERAL";
-        const char* t1 = (st->mode == BW_UI_GAMEPLAY) ? "CHEATS" : "KEYBINDS";
-        draw_rect(78.0f, 82.0f, 236.0f, 24.0f,
-                  active_tab == 0 ? 0.22f : 0.09f, active_tab == 0 ? 0.42f : 0.12f, active_tab == 0 ? 0.72f : 0.20f, 0.96f);
-        if (active_tab == 0) draw_rect(78.0f, 104.0f, 236.0f, 2.0f, 1.00f, 0.85f, 0.25f, 1.0f);
-        draw_text_center(196.0f, 88.0f, 1.35f, t0,
-                         active_tab == 0 ? 1.0f : 0.65f, active_tab == 0 ? 0.95f : 0.72f, active_tab == 0 ? 0.45f : 0.82f, 1.0f);
+    draw_text_center(320.0f, 38.0f, 2.4f, title, 1.00f, 0.91f, 0.28f, 1.0f);
 
-        draw_rect(326.0f, 82.0f, 236.0f, 24.0f,
-                  active_tab == 1 ? 0.44f : 0.09f, active_tab == 1 ? 0.22f : 0.12f, active_tab == 1 ? 0.26f : 0.20f, 0.96f);
-        if (active_tab == 1) draw_rect(326.0f, 104.0f, 236.0f, 2.0f, 1.00f, 0.85f, 0.25f, 1.0f);
-        draw_text_center(444.0f, 88.0f, 1.35f, t1,
-                         active_tab == 1 ? 1.0f : 0.65f, active_tab == 1 ? 0.90f : 0.72f, active_tab == 1 ? 0.45f : 0.82f, 1.0f);
-    }
-
-    char labels[14][48];
-    char values[14][48];
-    float sliders[14];
-    int centered[14];
+    char labels[8][48];
+    char values[8][48];
+    float sliders[8];
+    int centered[8];
     int row_count = 0;
-    for (int i = 0; i < 14; i++) { labels[i][0] = '\0'; values[i][0] = '\0'; sliders[i] = -1.0f; centered[i] = 0; }
+    for (int i = 0; i < 8; i++) {
+        labels[i][0] = '\0';
+        values[i][0] = '\0';
+        sliders[i] = -1.0f;
+        centered[i] = 0;
+    }
 
     static const char* const k_vmodes[3] = { "BORDERLESS", "WINDOWED", "FULLSCREEN" };
     static const char* const k_fogs[3]   = { "CLASSIC", "EXTENDED", "MAX" };
     static const char* const k_diffs[3]  = { "EASY", "NORMAL", "HARD" };
+    static const char* const k_asps[3]   = { "4:3", "16:9", "STRETCH" };
+    static const char* const k_fps[2]    = { "30 FPS", "60 FPS" };
+    static const char* const k_blooms[3] = { "OFF", "LOW", "HIGH" };
+    static const char* const k_asrc[3]   = { "AUTO", "PC CD", "PS1" };
+    static const char* const k_mlook[3]  = { "OFF", "HOLD MMB", "FREE" };
+    static const char* const k_fsrc[3]   = { "AUTO", "PC", "PS1" };
     static const char* const k_act_names[12] = {
         "FORWARD", "BACKWARD", "TURN LEFT", "TURN RIGHT",
-        "STRAFE LEFT", "STRAFE RIGHT", "FIRE / LOCK", "SPECIAL",
-        "JUMP / HOVER", "TRANSFORM", "CAMERA", "SIDESTEP"
+        "STRAFE LEFT", "STRAFE RIGHT", "FIRE", "SPECIAL",
+        "JUMP", "TRANSFORM", "CAMERA", "SIDESTEP"
     };
 
     if (st->mode == BW_UI_PAUSE) {
@@ -435,190 +689,169 @@ static void render_settings_menu(const BwSettingsMenuState* st) {
         int fx_on = (st->gfx_msaa > 0) + (st->gfx_bloom > 0) + (st->gfx_lights > 0) + (st->gfx_aniso > 0);
         row_count = 7;
         snprintf(labels[0], 48, "VIDEO");    snprintf(values[0], 48, "%d X %d", st->width, st->height);
-        snprintf(labels[1], 48, "GRAPHICS"); snprintf(values[1], 48, fx_on ? "%d ACTIVE" : "CLASSIC", fx_on);
-        snprintf(labels[2], 48, "AUDIO");    snprintf(values[2], 48, "MUS %d%% / SFX %d%%", st->bgm_volume, st->sfx_volume);
+        snprintf(labels[1], 48, "GRAPHICS"); snprintf(values[1], 48, fx_on ? "%d ON" : "CLASSIC", fx_on);
+        snprintf(labels[2], 48, "AUDIO");    snprintf(values[2], 48, "%d%%", st->bgm_volume);
         snprintf(labels[3], 48, "CONTROLS"); snprintf(values[3], 48, "%s", st->modern_controls ? "MODERN" : "CLASSIC");
-        snprintf(labels[4], 48, "GAMEPLAY"); snprintf(values[4], 48, "GENERAL / CHEATS");
-        snprintf(labels[5], 48, "MODS");     snprintf(values[5], 48, "%s", st->mod_pack_label[0] ? st->mod_pack_label : "STOCK (OFF)");
+        snprintf(labels[4], 48, "GAMEPLAY");
+        snprintf(labels[5], 48, "MODS");
+        {
+            const char* mp = st->mod_pack_label;
+            if (!mp[0] || strcmp(mp, "STOCK (OFF)") == 0) mp = "STOCK";
+            snprintf(values[5], 48, "%s", mp);
+        }
         snprintf(labels[6], 48, "BACK");     centered[6] = 1;
     } else if (st->mode == BW_UI_DISPLAY) {
-        static const char* const k_asps[3] = { "4:3", "16:9 WIDE", "STRETCH" };
-        static const char* const k_fps[2]  = { "30 FPS", "60 FPS" };
-        row_count = 12;
-        snprintf(labels[0],  48, "WINDOW MODE");   snprintf(values[0],  48, "< %s >", k_vmodes[st->video_mode % 3]);
-        snprintf(labels[1],  48, "RESOLUTION");    snprintf(values[1],  48, "< %d X %d >", st->width, st->height);
-        snprintf(labels[2],  48, "DISPLAY");       snprintf(values[2],  48, "< MONITOR %d >", st->monitor_idx + 1);
-        snprintf(labels[3],  48, "V-SYNC");        snprintf(values[3],  48, "< %s >", st->vsync ? "ON" : "OFF");
-        snprintf(labels[4],  48, "TEXTURES");      snprintf(values[4],  48, "< %s >", st->texture_filter ? "SMOOTH" : "SHARP");
-        snprintf(labels[5],  48, "ASPECT RATIO");  snprintf(values[5],  48, "< %s >", k_asps[(unsigned)st->aspect_mode % 3u]);
-        snprintf(labels[6],  48, "HUD BOUNDS");    snprintf(values[6],  48, "< %s >", st->hud_layout ? "4:3 SAFE" : "EDGE");
-        snprintf(labels[7],  48, "FRAME RATE");    snprintf(values[7],  48, "< %s >", k_fps[(unsigned)st->fps_mode % 2u]);
-        snprintf(labels[8],  48, "DRAW DISTANCE"); snprintf(values[8],  48, "< %s >", k_fogs[st->fog_mode % 3]);
-        snprintf(labels[9],  48, "HUD STYLE");     snprintf(values[9],  48, "< %s >", st->ps1_hud_contrast ? "PS1 SOLID" : "PC CLASSIC");
-        snprintf(labels[10], 48, "RESET DEFAULTS"); centered[10] = 1;
-        snprintf(labels[11], 48, "BACK");           centered[11] = 1;
+        row_count = 7;
+        snprintf(labels[0], 48, "WINDOW");       snprintf(values[0], 48, "%s", k_vmodes[st->video_mode % 3]);
+        snprintf(labels[1], 48, "RESOLUTION");   snprintf(values[1], 48, "%d X %d", st->width, st->height);
+        snprintf(labels[2], 48, "DISPLAY");      snprintf(values[2], 48, "MONITOR %d", st->monitor_idx + 1);
+        snprintf(labels[3], 48, "V-SYNC");       snprintf(values[3], 48, "%s", st->vsync ? "ON" : "OFF");
+        snprintf(labels[4], 48, "FRAME RATE");   snprintf(values[4], 48, "%s", k_fps[(unsigned)st->fps_mode % 2u]);
+        snprintf(labels[5], 48, "CAMERA & HUD"); centered[5] = 1;
+        snprintf(labels[6], 48, "BACK");         centered[6] = 1;
+    } else if (st->mode == BW_UI_DISPLAY_WORLD) {
+        row_count = 7;
+        snprintf(labels[0], 48, "ASPECT");         snprintf(values[0], 48, "%s", k_asps[(unsigned)st->aspect_mode % 3u]);
+        snprintf(labels[1], 48, "TEXTURES");       snprintf(values[1], 48, "%s", st->texture_filter ? "SMOOTH" : "SHARP");
+        snprintf(labels[2], 48, "HUD BOUNDS");     snprintf(values[2], 48, "%s", st->hud_layout ? "4:3 SAFE" : "EDGE");
+        snprintf(labels[3], 48, "DRAW DIST");      snprintf(values[3], 48, "%s", k_fogs[st->fog_mode % 3]);
+        snprintf(labels[4], 48, "HUD STYLE");      snprintf(values[4], 48, "%s", st->ps1_hud_contrast ? "PS1" : "PC");
+        snprintf(labels[5], 48, "RESET DEFAULTS"); centered[5] = 1;
+        snprintf(labels[6], 48, "BACK");           centered[6] = 1;
     } else if (st->mode == BW_UI_GFX_FX) {
-        static const char* const k_blooms[3] = { "OFF", "LOW", "HIGH" };
         row_count = 6;
         snprintf(labels[0], 48, "ANTI-ALIASING");
-        if (st->gfx_msaa > 0) snprintf(values[0], 48, "< %dX MSAA >", st->gfx_msaa);
-        else                  snprintf(values[0], 48, "< OFF >");
-        snprintf(labels[1], 48, "BLOOM");
-        snprintf(values[1], 48, "< %s >", k_blooms[(unsigned)st->gfx_bloom % 3u]);
-        snprintf(labels[2], 48, "DYNAMIC LIGHTS");
-        snprintf(values[2], 48, "< %s >", st->gfx_lights ? "ON" : "OFF");
+        if (st->gfx_msaa > 0) snprintf(values[0], 48, "%dX", st->gfx_msaa);
+        else                  snprintf(values[0], 48, "OFF");
+        snprintf(labels[1], 48, "BLOOM");          snprintf(values[1], 48, "%s", k_blooms[(unsigned)st->gfx_bloom % 3u]);
+        snprintf(labels[2], 48, "DYNAMIC LIGHTS"); snprintf(values[2], 48, "%s", st->gfx_lights ? "ON" : "OFF");
         snprintf(labels[3], 48, "ANISOTROPIC");
-        if (st->gfx_aniso > 0) snprintf(values[3], 48, "< %dX >", st->gfx_aniso);
-        else                   snprintf(values[3], 48, "< OFF >");
+        if (st->gfx_aniso > 0) snprintf(values[3], 48, "%dX", st->gfx_aniso);
+        else                   snprintf(values[3], 48, "OFF");
         snprintf(labels[4], 48, "RESET DEFAULTS"); centered[4] = 1;
         snprintf(labels[5], 48, "BACK");           centered[5] = 1;
     } else if (st->mode == BW_UI_AUDIO) {
-        static const char* const k_asrc[3] = { "AUTO", "PC CD", "PS1" };
         row_count = 4;
         snprintf(labels[0], 48, "MUSIC");      snprintf(values[0], 48, "%3d%%", st->bgm_volume); sliders[0] = (float)st->bgm_volume / 100.0f;
         snprintf(labels[1], 48, "SFX");        snprintf(values[1], 48, "%3d%%", st->sfx_volume); sliders[1] = (float)st->sfx_volume / 100.0f;
-        snprintf(labels[2], 48, "SOUNDTRACK"); snprintf(values[2], 48, "< %s >", k_asrc[(unsigned)st->audio_source % 3u]);
+        snprintf(labels[2], 48, "SOUNDTRACK"); snprintf(values[2], 48, "%s", k_asrc[(unsigned)st->audio_source % 3u]);
         snprintf(labels[3], 48, "BACK");       centered[3] = 1;
     } else if (st->mode == BW_UI_CONTROLS) {
-        if (st->ctrl_tab == 0) {
-            static const char* const k_mlook[3] = { "OFF", "HOLD MMB", "FREE" };
-            row_count = 8;
-            snprintf(labels[0], 48, "PRESET");         snprintf(values[0], 48, "< %s >", st->modern_controls ? "MODERN" : "CLASSIC");
-            snprintf(labels[1], 48, "MOUSE LOOK");     snprintf(values[1], 48, "< %s >", k_mlook[(unsigned)st->mouse_look_mode % 3u]);
-            snprintf(labels[2], 48, "LOOK SENS");      snprintf(values[2], 48, "%.1fX", st->mouse_sens); sliders[2] = (st->mouse_sens - 0.2f) / 3.8f;
-            snprintf(labels[3], 48, "INVERT Y");       snprintf(values[3], 48, "< %s >", st->invert_y ? "ON" : "OFF");
-            snprintf(labels[4], 48, "DEADZONE");       snprintf(values[4], 48, "%d%%", (int)(st->gamepad_deadzone * 100.0f + 0.5f)); sliders[4] = (st->gamepad_deadzone - 0.05f) / 0.45f;
-            snprintf(labels[5], 48, "GAMEPAD");        snprintf(values[5], 48, "%.20s", st->gamepad_name[0] ? st->gamepad_name : "NONE DETECTED");
-            snprintf(labels[6], 48, "RESET DEFAULTS"); centered[6] = 1;
-            snprintf(labels[7], 48, "BACK");           centered[7] = 1;
-        } else {
-            row_count = 14;
-            for (int a = 0; a < 12; a++) {
-                snprintf(labels[a], 48, "%s", k_act_names[a]);
-                if (st->listening_act == a) {
-                    snprintf(values[a], 48, "[ PRESS KEY... ]");
-                } else {
-                    char kn[24];
-                    format_vk_name(st->keybinds[a], kn, sizeof(kn));
-                    snprintf(values[a], 48, "[ %s ]", kn);
-                }
+        row_count = 8;
+        snprintf(labels[0], 48, "PRESET");         snprintf(values[0], 48, "%s", st->modern_controls ? "MODERN" : "CLASSIC");
+        snprintf(labels[1], 48, "MOUSE LOOK");     snprintf(values[1], 48, "%s", k_mlook[(unsigned)st->mouse_look_mode % 3u]);
+        snprintf(labels[2], 48, "LOOK SENS");      snprintf(values[2], 48, "%.1fX", st->mouse_sens); sliders[2] = (st->mouse_sens - 0.2f) / 3.8f;
+        snprintf(labels[3], 48, "INVERT Y");       snprintf(values[3], 48, "%s", st->invert_y ? "ON" : "OFF");
+        snprintf(labels[4], 48, "DEADZONE");       snprintf(values[4], 48, "%d%%", (int)(st->gamepad_deadzone * 100.0f + 0.5f)); sliders[4] = (st->gamepad_deadzone - 0.05f) / 0.45f;
+        snprintf(labels[5], 48, "KEYBINDS");       centered[5] = 1;
+        snprintf(labels[6], 48, "RESET DEFAULTS"); centered[6] = 1;
+        snprintf(labels[7], 48, "BACK");           centered[7] = 1;
+    } else if (st->mode == BW_UI_KEYBINDS_1) {
+        row_count = 8;
+        for (int i = 0; i < 6; i++) {
+            snprintf(labels[i], 48, "%s", k_act_names[i]);
+            if (st->listening_act == i) {
+                snprintf(values[i], 48, "PRESS KEY");
+            } else {
+                format_vk_name(st->keybinds[i], values[i], sizeof(values[i]));
             }
-            snprintf(labels[12], 48, "RESET DEFAULTS"); centered[12] = 1;
-            snprintf(labels[13], 48, "BACK");           centered[13] = 1;
         }
+        snprintf(labels[6], 48, "NEXT PAGE"); centered[6] = 1;
+        snprintf(labels[7], 48, "BACK");      centered[7] = 1;
+    } else if (st->mode == BW_UI_KEYBINDS_2) {
+        row_count = 8;
+        for (int i = 0; i < 6; i++) {
+            int act = i + 6;
+            snprintf(labels[i], 48, "%s", k_act_names[act]);
+            if (st->listening_act == act) {
+                snprintf(values[i], 48, "PRESS KEY");
+            } else {
+                format_vk_name(st->keybinds[act], values[i], sizeof(values[i]));
+            }
+        }
+        snprintf(labels[6], 48, "RESET DEFAULTS"); centered[6] = 1;
+        snprintf(labels[7], 48, "BACK");           centered[7] = 1;
     } else if (st->mode == BW_UI_GAMEPLAY) {
-        static const char* const k_fsrc[3] = { "AUTO", "PC", "PS1" };
+        row_count = 8;
+        snprintf(labels[0], 48, "SKIP INTROS");  snprintf(values[0], 48, "%s", st->skip_fmv ? "ON" : "OFF");
+        snprintf(labels[1], 48, "CUTSCENES");    snprintf(values[1], 48, "%s", k_fsrc[(unsigned)st->fmv_source % 3u]);
+        snprintf(labels[2], 48, "KILL FEED");    snprintf(values[2], 48, "%s", st->hud_kill_feed ? "ON" : "OFF");
+        snprintf(labels[3], 48, "HIT MARKERS");  snprintf(values[3], 48, "%s", st->hud_hit_feedback ? "ON" : "OFF");
+        snprintf(labels[4], 48, "DEFAULT BOTS"); snprintf(values[4], 48, "%d", st->default_bot_count);
+        snprintf(labels[5], 48, "BOT SKILL");    snprintf(values[5], 48, "%s", k_diffs[st->default_bot_diff % 3]);
+        snprintf(labels[6], 48, "CHEATS");       centered[6] = 1;
+        snprintf(labels[7], 48, "BACK");         centered[7] = 1;
+    } else if (st->mode == BW_UI_CHEATS) {
         row_count = 7;
-        if (st->gp_tab == 0) {
-            snprintf(labels[0], 48, "SKIP INTROS");  snprintf(values[0], 48, "< %s >", st->skip_fmv ? "ON" : "OFF");
-            snprintf(labels[1], 48, "CUTSCENES");    snprintf(values[1], 48, "< %s >", k_fsrc[(unsigned)st->fmv_source % 3u]);
-            snprintf(labels[2], 48, "KILL FEED");    snprintf(values[2], 48, "< %s >", st->hud_kill_feed ? "ON" : "OFF");
-            snprintf(labels[3], 48, "HIT MARKERS");  snprintf(values[3], 48, "< %s >", st->hud_hit_feedback ? "ON" : "OFF");
-            snprintf(labels[4], 48, "DEFAULT BOTS"); snprintf(values[4], 48, "< %d >", st->default_bot_count);
-            snprintf(labels[5], 48, "BOT SKILL");    snprintf(values[5], 48, "< %s >", k_diffs[st->default_bot_diff % 3]);
-            snprintf(labels[6], 48, "BACK");         centered[6] = 1;
-        } else {
-            row_count = 7;
-            snprintf(labels[0], 48, "GOD MODE");        snprintf(values[0], 48, "< %s >", st->god_mode ? "ON" : "OFF");
-            snprintf(labels[1], 48, "NO ENERGON DRAIN");snprintf(values[1], 48, "< %s >", st->no_energon_drain ? "ON" : "OFF");
-            snprintf(labels[2], 48, "HEAL + ROCKETS");  snprintf(values[2], 48, "APPLY");
-            snprintf(labels[3], 48, "UNLOCK MISSIONS"); snprintf(values[3], 48, "APPLY");
-            snprintf(labels[4], 48, "UNLOCK FIGHTERS"); snprintf(values[4], 48, "APPLY");
-            snprintf(labels[5], 48, "DEBUG INFO");      snprintf(values[5], 48, "< %s >", st->dbg_hud_open ? "ON" : "OFF");
-            snprintf(labels[6], 48, "BACK");            centered[6] = 1;
-        }
+        snprintf(labels[0], 48, "GOD MODE");     snprintf(values[0], 48, "%s", st->god_mode ? "ON" : "OFF");
+        snprintf(labels[1], 48, "NO ENERGON");   snprintf(values[1], 48, "%s", st->no_energon_drain ? "ON" : "OFF");
+        snprintf(labels[2], 48, "HEAL");         snprintf(values[2], 48, "APPLY");
+        snprintf(labels[3], 48, "UNLOCK MAPS");  snprintf(values[3], 48, "APPLY");
+        snprintf(labels[4], 48, "UNLOCK CAST");  snprintf(values[4], 48, "APPLY");
+        snprintf(labels[5], 48, "DEBUG HUD");    snprintf(values[5], 48, "%s", st->dbg_hud_open ? "ON" : "OFF");
+        snprintf(labels[6], 48, "BACK");         centered[6] = 1;
     } else if (st->mode == BW_UI_MODS) {
         row_count = 7;
-        snprintf(labels[0], 48, "ACTIVE PACK");       snprintf(values[0], 48, "< %s >", st->mod_pack_label[0] ? st->mod_pack_label : "STOCK (OFF)");
-        snprintf(labels[1], 48, "CUSTOM AUDIO");      snprintf(values[1], 48, "< %s >", st->mod_audio_enabled ? "ON" : "OFF");
-        snprintf(labels[2], 48, "CUSTOM TEXTURES");   snprintf(values[2], 48, "< %s >", st->mod_textures_enabled ? "ON" : "OFF");
-        snprintf(labels[3], 48, "CUSTOM MODELS");     snprintf(values[3], 48, "< %s >", st->mod_mwd_enabled ? "ON" : "OFF");
-        snprintf(labels[4], 48, "DUMP STOCK VOICES"); snprintf(values[4], 48, "EXPORT WAV");
-        snprintf(labels[5], 48, "DUMP TEXTURES");     snprintf(values[5], 48, "< %s >", st->mod_dump_textures ? "ON" : "OFF");
-        snprintf(labels[6], 48, "BACK");              centered[6] = 1;
+        snprintf(labels[0], 48, "ACTIVE PACK");
+        {
+            const char* mp = st->mod_pack_label;
+            if (!mp[0] || strcmp(mp, "STOCK (OFF)") == 0) mp = "STOCK";
+            snprintf(values[0], 48, "%s", mp);
+        }
+        snprintf(labels[1], 48, "CUSTOM AUDIO");   snprintf(values[1], 48, "%s", st->mod_audio_enabled ? "ON" : "OFF");
+        snprintf(labels[2], 48, "CUSTOM TEX");     snprintf(values[2], 48, "%s", st->mod_textures_enabled ? "ON" : "OFF");
+        snprintf(labels[3], 48, "CUSTOM MODELS");  snprintf(values[3], 48, "%s", st->mod_mwd_enabled ? "ON" : "OFF");
+        snprintf(labels[4], 48, "DUMP VOICES");    snprintf(values[4], 48, "EXPORT");
+        snprintf(labels[5], 48, "DUMP TEXTURES");  snprintf(values[5], 48, "%s", st->mod_dump_textures ? "ON" : "OFF");
+        snprintf(labels[6], 48, "BACK");           centered[6] = 1;
     }
 
-    int has_tabs = (st->mode == BW_UI_GAMEPLAY || st->mode == BW_UI_CONTROLS) ? 1 : 0;
-    float row_y0 = has_tabs ? 118.0f : 92.0f;
-    float row_step = 32.0f;
-    float font_sz = 1.45f;
-    if (st->mode == BW_UI_DISPLAY) {
-        row_y0 = 86.0f; row_step = 24.5f; font_sz = 1.32f;
-    } else if (st->mode == BW_UI_CONTROLS && st->ctrl_tab == 0) {
-        row_y0 = 114.0f; row_step = 28.0f; font_sz = 1.35f;
-    } else if (st->mode == BW_UI_CONTROLS && st->ctrl_tab == 1) {
-        row_y0 = 114.0f; row_step = 19.5f; font_sz = 1.18f;
+    /* Synchronized with get_menu_layout() in settings_menu.c */
+    float row_y0 = 110.0f;
+    float row_step = 46.0f;
+    float font_sz = 1.85f;
+    if (st->mode == BW_UI_PAUSE || st->mode == BW_UI_AUDIO) {
+        row_y0 = 148.0f; row_step = 54.0f; font_sz = 2.05f;
+    } else if (st->mode == BW_UI_GFX_FX) {
+        row_y0 = 122.0f; row_step = 48.0f; font_sz = 1.90f;
+    } else if (st->mode == BW_UI_CONTROLS || st->mode == BW_UI_KEYBINDS_1 ||
+               st->mode == BW_UI_KEYBINDS_2 || st->mode == BW_UI_GAMEPLAY) {
+        row_y0 = 104.0f; row_step = 42.0f; font_sz = 1.75f;
     }
 
     for (int i = 0; i < row_count; i++) {
         float ry = row_y0 + (float)i * row_step;
-        float rh = row_step - 4.0f;
+        float ty = ry + (row_step - (float)BW_GLYPH_H * font_sz) * 0.5f;
         int sel = (st->cursor == i) ? 1 : 0;
-        if (sel) {
-            draw_rect(px + 18.0f, ry, pw - 36.0f, rh, 0.22f, 0.36f, 0.62f, 0.90f);
-            draw_rect(px + 18.0f, ry, 4.0f,       rh, 1.00f, 0.85f, 0.24f, 1.0f);
-        } else {
-            draw_rect(px + 18.0f, ry, pw - 36.0f, rh, 0.08f, 0.11f, 0.18f, 0.55f);
-        }
-        float ty = ry + (rh - 7.0f * font_sz) * 0.5f;
-        float tr = sel ? 1.00f : 0.86f;
-        float tg = sel ? 0.96f : 0.90f;
-        float tb = sel ? 0.48f : 0.96f;
+        float tr = sel ? 1.00f : 1.00f;
+        float tg = sel ? 0.91f : 1.00f;
+        float tb = sel ? 0.28f : 1.00f;
+
         if (centered[i]) {
-            draw_text_center(px + pw * 0.5f, ty, font_sz, labels[i], tr, tg, tb, 1.0f);
+            if (sel) {
+                char buf[64];
+                snprintf(buf, sizeof(buf), "> %s", labels[i]);
+                draw_text_center(320.0f, ty, font_sz, buf, tr, tg, tb, 1.0f);
+            } else {
+                draw_text_center(320.0f, ty, font_sz, labels[i], tr, tg, tb, 1.0f);
+            }
         } else {
-            draw_text(px + 32.0f, ty, font_sz, labels[i], tr, tg, tb, 1.0f);
+            if (sel) {
+                draw_text(38.0f, ty, font_sz, ">", tr, tg, tb, 1.0f);
+            }
+            draw_text(64.0f, ty, font_sz, labels[i], tr, tg, tb, 1.0f);
             if (sliders[i] >= 0.0f) {
-                float sy = ry + (rh - 10.0f) * 0.5f;
-                draw_slider_bar(px + 270.0f, sy, 145.0f, 10.0f, sliders[i], sel);
-                draw_text_right(px + pw - 28.0f, ty, font_sz - 0.05f, values[i], 0.72f, 0.98f, 0.76f, 1.0f);
+                float sy = ry + (row_step - 14.0f) * 0.5f;
+                draw_slider_bar(342.0f, sy, 140.0f, 14.0f, sliders[i], sel);
+                draw_text_right(584.0f, ty, font_sz, values[i], tr, tg, tb, 1.0f);
             } else if (values[i][0]) {
-                int is_listen = (st->mode == BW_UI_CONTROLS && st->ctrl_tab == 1 && st->listening_act == i) ? 1 : 0;
-                draw_text_right(px + pw - 28.0f, ty, font_sz - 0.05f, values[i],
-                                is_listen ? 1.00f : 0.72f, is_listen ? 0.85f : 0.95f, is_listen ? 0.25f : 1.00f, 1.0f);
+                draw_text_right(584.0f, ty, font_sz, values[i], tr, tg, tb, 1.0f);
             }
         }
     }
 
-    /* Clean footer divider + 1-line description + concise controls bar (never overlaps rows) */
-    draw_rect(px + 18.0f, py + ph - 52.0f, pw - 36.0f, 1.0f, 0.25f, 0.36f, 0.56f, 0.75f);
-
-    const char* desc = NULL;
-    char desc_buf[96];
-    if (st->mode == BW_UI_GFX_FX) {
-        static const char* const k_fx_tips[6] = {
-            "SMOOTHES JAGGED 3D EDGES WHILE KEEPING PIXELS CRISP",
-            "SOFT GLOW ON LASERS, EXPLOSIONS & ENERGON (PRE-HUD)",
-            "DYNAMIC GLOW FROM SHOTS, PICKUPS & ACID/LAVA",
-            "SHARPENS DISTANT FLOORS IN SHARP & SMOOTH MODES",
-            "RESETS ALL GRAPHICS FX TO CLASSIC 1998 OFF",
-            "RETURN TO OPTIONS"
-        };
-        desc = k_fx_tips[(st->cursor >= 0 && st->cursor < 6) ? st->cursor : 0];
-    } else if (st->mode == BW_UI_AUDIO) {
-        snprintf(desc_buf, sizeof(desc_buf), "PC CD-DA: %s (%d TRK)   |   PS1 DISC: %s",
-                 st->cdda_tracks > 0 ? "OK" : "NONE", st->cdda_tracks,
-                 st->ps1_region_label[0] ? st->ps1_region_label : "NONE");
-        desc = desc_buf;
-    } else if (st->mode == BW_UI_CONTROLS && st->ctrl_tab == 0) {
-        desc = "FREE MOUSE-LOOK AUTO-PAUSES WHEN WINDOWS OSK IS OPEN";
-    } else if (st->mode == BW_UI_MODS) {
-        snprintf(desc_buf, sizeof(desc_buf), "PACKS IN mods/: %d   |   PUT WAV/OGG/PNG/XAR IN mods/<pack>/",
-                 st->mod_pack_count);
-        desc = desc_buf;
-    }
-    if (desc) {
-        draw_text_center(px + pw * 0.5f, py + ph - 43.0f, 1.05f, desc, 0.62f, 0.88f, 0.74f, 1.0f);
-    }
-
-    const char* hint = has_tabs
-        ? "ARROWS: ADJUST   Q/E/TAB: TABS   ESC: BACK"
-        : "ARROWS: NAVIGATE   ENTER: SELECT   ESC: BACK";
-    draw_text_center(px + pw * 0.5f, py + ph - 22.0f, 1.08f, hint, 0.68f, 0.78f, 0.90f, 1.0f);
-
-    /* Visible yellow square mouse cursor */
     if (st->mouse_valid) {
-        draw_rect(st->mouse_x - 3.0f, st->mouse_y - 3.0f, 6.0f, 6.0f, 1.0f, 0.92f, 0.35f, 0.95f);
+        draw_outlined_cursor(st->mouse_x, st->mouse_y);
     }
 }
 
@@ -650,7 +883,7 @@ void bw_overlay_render(int viewport_w, int viewport_h,
     glGetIntegerv(GL_BLEND_DST, &prev_blend_dst);
     glGetFloatv(GL_CURRENT_COLOR, prev_color);
 
-    /* Compute centered 4:3 overlay viewport so menus, hitmarker, and kill feed stay 1:1 unstretched */
+    /* Centered 4:3 overlay viewport so menus, hitmarker, and kill feed stay unstretched */
     int ov_x = 0, ov_y = 0, ov_w = viewport_w, ov_h = viewport_h;
     if (viewport_w * 3 > viewport_h * 4) {
         ov_w = (viewport_h * 4) / 3;
@@ -682,7 +915,6 @@ void bw_overlay_render(int viewport_w, int viewport_h,
         float a = ((float)hud->damage_flash_ticks / 16.0f) * 0.48f;
         if (a > 0.50f) a = 0.50f;
         int dir = hud->damage_flash_dir ? hud->damage_flash_dir : BW_DMG_DIR_ALL;
-        /* Directional red screen-edge pulse highlighting the attacker's direction */
         if (dir & BW_DMG_DIR_TOP)    draw_rect(0.0f,   0.0f,   640.0f, 34.0f,  0.94f, 0.06f, 0.04f, a);
         if (dir & BW_DMG_DIR_BOTTOM) draw_rect(0.0f,   446.0f, 640.0f, 34.0f,  0.94f, 0.06f, 0.04f, a);
         if (dir & BW_DMG_DIR_LEFT)   draw_rect(0.0f,   34.0f,  34.0f,  412.0f, 0.94f, 0.06f, 0.04f, a);
@@ -691,11 +923,9 @@ void bw_overlay_render(int viewport_w, int viewport_h,
     if (allow_hit_fx && hud->hit_confirm_ticks > 0 && hud->arena_active) {
         if (hud->hit_was_kill) {
             char kbuf[48];
-            snprintf(kbuf, sizeof(kbuf), "FRAGGED %s!", hud->hit_target_name);
-            draw_rect(210.0f, 38.0f, 220.0f, 22.0f, 0.08f, 0.07f, 0.04f, 0.86f);
-            draw_text(220.0f, 44.0f, 1.35f, kbuf, 1.00f, 0.90f, 0.25f, 1.0f);
+            snprintf(kbuf, sizeof(kbuf), "FRAGGED %s", hud->hit_target_name);
+            draw_text_center(320.0f, 44.0f, 1.55f, kbuf, 1.00f, 0.91f, 0.28f, 1.0f);
         }
-        /* Crisp 6-frame center crosshair hitmarker pulse */
         if (hud->hit_confirm_ticks > 20) {
             float ha = (float)(hud->hit_confirm_ticks - 20) / 6.0f;
             float r = 1.0f;
@@ -710,29 +940,19 @@ void bw_overlay_render(int viewport_w, int viewport_h,
     if (hud->hub_open) {
         render_skirmish_hub(hud);
     } else if (settings_open && !hud->match_over) {
-        if (hud->arena_active && (!settings || settings->hud_kill_feed)) {
-            /* Keep compact kill feed visible behind non-freezing MP pause */
-        }
         render_settings_menu(settings);
     } else if (hud->arena_active) {
         render_arena_hud(hud);
     } else if (hud->sound_menu_open) {
-        /* Retail PC BW.EXE (FUN_004178a0) hardcoded *psVar4 = 1 (Sound Effects slider only, omitting
-         * the PS1's second Music slider). Render a clean Music Volume slider right beside it! */
         int vol = hud->bgm_volume;
         if (vol < 0) vol = 0;
         if (vol > 100) vol = 100;
-        draw_rect(170.0f, 18.0f, 300.0f, 54.0f, 0.05f, 0.07f, 0.14f, 0.88f);
-        draw_rect(170.0f, 18.0f, 300.0f, 2.0f,  0.35f, 0.52f, 0.85f, 0.95f);
         char mhdr[48];
-        snprintf(mhdr, sizeof(mhdr), "MUSIC VOLUME : %3d%%", vol);
-        draw_text(184.0f, 26.0f, 1.45f, mhdr, 0.90f, 0.95f, 1.00f, 1.0f);
-        /* Slider track + filled bar */
-        draw_rect(184.0f, 44.0f, 272.0f, 10.0f, 0.14f, 0.18f, 0.28f, 0.95f);
-        draw_rect(186.0f, 46.0f, 2.68f * (float)vol, 6.0f, 0.35f, 0.85f, 0.55f, 1.0f);
-        draw_text(184.0f, 58.0f, 1.05f, "LEFT/RIGHT OR -/= TO ADJUST (AUTO-SAVES)", 0.70f, 0.80f, 0.92f, 1.0f);
+        snprintf(mhdr, sizeof(mhdr), "MUSIC %3d%%", vol);
+        draw_text_center(320.0f, 24.0f, 1.7f, mhdr, 1.00f, 1.00f, 1.00f, 1.0f);
+        draw_slider_bar(184.0f, 48.0f, 272.0f, 12.0f, (float)vol / 100.0f, 1);
     }
-    if (hud->dbg_hud_open) {
+    if (hud->dbg_hud_open && !settings_open && !hud->hub_open) {
         float by = hud->arena_active ? 32.0f : 10.0f;
         uint8_t lvl = *(volatile uint8_t*)0x004bade5u;
         int16_t hp  = *(volatile int16_t*)(0x0050abe0u + 0x168u);
@@ -740,18 +960,16 @@ void bw_overlay_render(int viewport_w, int viewport_h,
         int16_t py  = *(volatile int16_t*)(0x0050abe0u + 0x0eau);
         int16_t pz  = *(volatile int16_t*)(0x0050abe0u + 0x0ecu);
         char dbg1[96], dbg2[96];
-        snprintf(dbg1, sizeof(dbg1), "DBG LVL:%u (%s) HP:%d GOD:%s (%d,%d,%d)",
+        snprintf(dbg1, sizeof(dbg1), "DBG LVL:%u %s HP:%d GOD:%s %d,%d,%d",
                  (unsigned)lvl, (lvl >= 20 && lvl <= 39) ? "PRD" : "MAX",
                  (int)hp, hud->dbg_god_mode ? "ON" : "OFF", (int)px, (int)py, (int)pz);
         snprintf(dbg2, sizeof(dbg2), "F2:GOD F3:HEAL F4:UNLOCK F5/F6:LVL F7:FAC F8:HIDE");
-        draw_rect(10.0f, by, 440.0f, 36.0f, 0.04f, 0.08f, 0.14f, 0.82f);
-        draw_text(16.0f, by + 5.0f,  1.15f, dbg1, 0.55f, 1.00f, 0.65f, 1.0f);
-        draw_text(16.0f, by + 20.0f, 1.00f, dbg2, 0.82f, 0.90f, 1.00f, 1.0f);
+        draw_text(14.0f, by,        1.15f, dbg1, 1.00f, 1.00f, 1.00f, 1.0f);
+        draw_text(14.0f, by + 16.0f, 1.00f, dbg2, 1.00f, 1.00f, 1.00f, 1.0f);
     }
     if (hud->toast_ticks > 0) {
-        const char* msg = hud->toast_text[0] ? hud->toast_text : "DUMP SAVED (F12)";
-        draw_rect(340.0f, 442.0f, 290.0f, 26.0f, 0.08f, 0.36f, 0.14f, 0.92f);
-        draw_text(350.0f, 450.0f, 1.35f, msg, 0.88f, 1.0f, 0.88f, 1.0f);
+        const char* msg = hud->toast_text[0] ? hud->toast_text : "SAVED";
+        draw_text_center(320.0f, 444.0f, 1.50f, msg, 1.00f, 0.91f, 0.28f, 1.0f);
     }
 
     /* Restore full OpenGL state */

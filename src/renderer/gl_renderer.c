@@ -68,6 +68,9 @@ static void __cdecl overlay_render_cb(int w, int h) {
     if (hud) bw_overlay_render(w, h, hud, settings);
 }
 
+static void restore_persist_backbuffer(void);
+static void draw_active_backdrop(void);
+
 static void __cdecl overlay_present_cb(void) {
     if (!s_hdc || !s_hglrc || !s_hwnd) return;
     wglMakeCurrent(s_hdc, s_hglrc);
@@ -79,8 +82,13 @@ static void __cdecl overlay_present_cb(void) {
     int w = rc.right - rc.left;
     int h = rc.bottom - rc.top;
     if (w > 0 && h > 0) {
-        glClearColor(0.04f, 0.05f, 0.09f, 1.0f);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (s_persist_valid && s_persist_tex != 0) {
+            restore_persist_backbuffer();
+        } else if (s_backdrop_active && s_backdrop_tex != 0) {
+            draw_active_backdrop();
+        }
         overlay_render_cb(w, h);
     }
     SwapBuffers(s_hdc);
@@ -274,8 +282,12 @@ static void apply_window_style_initial(HWND hwnd) {
     ex &= ~WS_EX_TOPMOST;
     SetWindowLongA(hwnd, GWL_EXSTYLE, ex);
 
-    if (mode == BW_VIDEO_WINDOWED) {
-        DWORD style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
+    const char* env_hl = getenv("BW_HEADLESS");
+    int headless = ((s_cfg && s_cfg->cli_verify_frames > 0) ||
+                    (env_hl && strcmp(env_hl, "1") == 0)) ? 1 : 0;
+
+    if (mode == BW_VIDEO_WINDOWED || headless) {
+        DWORD style = headless ? (WS_OVERLAPPEDWINDOW & ~WS_VISIBLE) : (WS_OVERLAPPEDWINDOW | WS_VISIBLE);
         SetWindowLongA(hwnd, GWL_STYLE, (LONG)style);
         RECT rc = { 0, 0, req_w, req_h };
         AdjustWindowRectEx(&rc, style, FALSE, (DWORD)ex);
@@ -296,8 +308,9 @@ static void apply_window_style_initial(HWND hwnd) {
         }
         if (x < mrc.left) x = mrc.left;
         if (y < mrc.top)  y = mrc.top;
-        SetWindowPos(hwnd, HWND_NOTOPMOST, x, y, ww, wh,
-                     SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        UINT swp_flags = headless ? (SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_HIDEWINDOW)
+                                  : (SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        SetWindowPos(hwnd, HWND_NOTOPMOST, x, y, ww, wh, swp_flags);
         s_window_placed = 1;
     } else {
         /* Borderless / Fullscreen on selected monitor */
@@ -427,6 +440,7 @@ static void __cdecl mr_destroy_display(void) {
         bw_tex_shutdown();
         bw_gfx_shutdown();
         bw_ot_shutdown();
+        bw_overlay_shutdown();
         wglMakeCurrent(NULL, NULL);
         wglDeleteContext(s_hglrc);
         s_hglrc = NULL;
@@ -574,10 +588,9 @@ static void __cdecl mr_flip_present(void) {
         h = rc.bottom - rc.top;
     }
     if (w > 0 && h > 0) {
-        /* When MRDisableClearScreen (win_ctx+0x60 == 0) is active, capture the backbuffer BEFORE
-         * drawing our custom overlay so Windows 11 DWM SwapBuffers never discards static art. */
-        uint32_t clear_enabled = s_win_ctx ? *(const uint32_t*)(s_win_ctx + 0x60) : 1u;
-        if (clear_enabled == 0u) {
+        /* Capture the clean scene backbuffer BEFORE drawing our custom overlay so modal menus
+         * (Frontend Options, Pause, Settings Hub) float over the live game frame with zero dimming. */
+        if (w > 0 && h > 0) {
             capture_persist_backbuffer(w, h);
         }
         overlay_render_cb(w, h);

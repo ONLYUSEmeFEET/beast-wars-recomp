@@ -12,10 +12,14 @@ typedef enum BwSettingsUiMode {
     BW_UI_PAUSE,
     BW_UI_HUB,
     BW_UI_DISPLAY,
+    BW_UI_DISPLAY_WORLD,
     BW_UI_GFX_FX,
     BW_UI_AUDIO,
     BW_UI_CONTROLS,
+    BW_UI_KEYBINDS_1,
+    BW_UI_KEYBINDS_2,
     BW_UI_GAMEPLAY,
+    BW_UI_CHEATS,
     BW_UI_MODS
 } BwSettingsUiMode;
 
@@ -91,6 +95,7 @@ typedef struct BwSettingsMenuState {
 /* Core-side lifecycle & input tick (called from bot_session.c on main thread) */
 void bw_settings_menu_open_frontend(void);
 void bw_settings_menu_open_pause(int in_mp_arena);
+void bw_settings_menu_open_page(BwSettingsUiMode mode);
 void bw_settings_menu_close_all(void);
 int  bw_settings_menu_is_open(void);
 void bw_settings_menu_tick(void);

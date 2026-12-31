@@ -151,6 +151,7 @@ typedef struct BwRuntimeConfig {
     int32_t cli_mute_bgm;    /* 0 or 1 */
     int32_t cli_multi_instance; /* 1 = never write beastwars.ini */
     int32_t cli_verify_frames;  /* 0 = normal, >0 = capture & exit after N frames */
+    char    cli_verify_menu[32]; /* Optional menu page to open during --verify-frames */
 
     /* Phase 2B transient Skirmish / Bot CLI overrides (never saved to beastwars.ini) */
     int32_t cli_skirmish;       /* 1 = auto-launch offline skirmish */

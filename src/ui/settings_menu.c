@@ -65,7 +65,6 @@ static int s_audio_preview_active = 0;
 static uint32_t s_last_nav_ms = 0;
 static uint8_t  s_prev_up = 0, s_prev_dn = 0, s_prev_lt = 0, s_prev_rt = 0;
 static uint8_t  s_prev_enter = 0, s_prev_esc = 0, s_prev_lmb = 0, s_prev_rmb = 0;
-static uint8_t  s_prev_q = 0, s_prev_e = 0, s_prev_tab = 0;
 
 static int key_down(int vk) {
     return (s_GetAsyncKeyState && (s_GetAsyncKeyState(vk) & 0x8000)) ? 1 : 0;
@@ -212,16 +211,35 @@ static int find_res_preset_idx(int w, int h) {
 }
 
 static int get_row_count(int mode, int gp_tab, int ctrl_tab) {
+    (void)gp_tab;
+    (void)ctrl_tab;
     switch (mode) {
-        case BW_UI_PAUSE:    return 4; /* Resume, Options, Return to Title, Quit */
-        case BW_UI_HUB:      return 7; /* Display, Graphics FX, Audio, Controls, Gameplay & Cheats, Mods, Back */
-        case BW_UI_DISPLAY:  return 12; /* Mode, Res, Monitor, VSync, Filter, Aspect, HUD Layout, FPS, Fog, PS1 HUD, Reset, Back */
-        case BW_UI_GFX_FX:   return 6; /* MSAA, Bloom, Dynamic Lights, Anisotropic Filter, Reset, Back */
-        case BW_UI_AUDIO:    return 4; /* Music Vol, SFX Vol, Audio Source, Back */
-        case BW_UI_CONTROLS: return (ctrl_tab == 0) ? 8 : (BW_ACTION_COUNT + 2); /* Tab 0: 6 + Reset + Back; Tab 1: 12 binds + Reset + Back */
-        case BW_UI_GAMEPLAY: return 7; /* Tab 0: 6 + Back; Tab 1: 6 cheats + Back */
-        case BW_UI_MODS:     return 7; /* Active Pack, Audio, Textures, Models, Dump Voices, Dump Textures, Back */
-        default:             return 0;
+        case BW_UI_PAUSE:         return 4; /* Resume, Options, Main Menu, Exit Game */
+        case BW_UI_HUB:           return 7; /* Video, Graphics, Audio, Controls, Gameplay, Mods, Back */
+        case BW_UI_DISPLAY:       return 7; /* Window, Resolution, Display, V-Sync, Frame Rate, Camera & HUD, Back */
+        case BW_UI_DISPLAY_WORLD: return 7; /* Aspect, Textures, HUD Bounds, Draw Dist, HUD Style, Reset, Back */
+        case BW_UI_GFX_FX:        return 6; /* Anti-Aliasing, Bloom, Dynamic Lights, Anisotropic, Reset, Back */
+        case BW_UI_AUDIO:         return 4; /* Music, SFX, Soundtrack, Back */
+        case BW_UI_CONTROLS:      return 8; /* Preset, Mouse Look, Look Sens, Invert Y, Deadzone, Keybinds, Reset, Back */
+        case BW_UI_KEYBINDS_1:    return 8; /* Actions 0..5, Next Page, Back */
+        case BW_UI_KEYBINDS_2:    return 8; /* Actions 6..11, Reset, Back */
+        case BW_UI_GAMEPLAY:      return 8; /* Skip Intros, Cutscenes, Kill Feed, Hit Markers, Bots, Skill, Cheats, Back */
+        case BW_UI_CHEATS:        return 7; /* God Mode, No Energon, Heal, Unlock Maps, Unlock Cast, Debug HUD, Back */
+        case BW_UI_MODS:          return 7; /* Active Pack, Audio, Textures, Models, Dump Voices, Dump Textures, Back */
+        default:                  return 0;
+    }
+}
+
+static void get_menu_layout(int mode, float* out_y0, float* out_step) {
+    if (mode == BW_UI_PAUSE || mode == BW_UI_AUDIO) {
+        *out_y0 = 148.0f; *out_step = 54.0f;
+    } else if (mode == BW_UI_GFX_FX) {
+        *out_y0 = 122.0f; *out_step = 48.0f;
+    } else if (mode == BW_UI_CONTROLS || mode == BW_UI_KEYBINDS_1 ||
+               mode == BW_UI_KEYBINDS_2 || mode == BW_UI_GAMEPLAY) {
+        *out_y0 = 104.0f; *out_step = 42.0f;
+    } else {
+        *out_y0 = 110.0f; *out_step = 46.0f;
     }
 }
 
@@ -248,6 +266,22 @@ void bw_settings_menu_open_pause(int in_mp_arena) {
     s_st.listening_act = -1;
     s_st.from_frontend = 0;
     s_st.in_mp_arena = in_mp_arena ? 1 : 0;
+    s_st.cursor = 0;
+    sync_from_config();
+    g_bw_hud.esc_open = 1;
+    BwCore_SetOverlayModal(1);
+    if (s_ClipCursor) s_ClipCursor(NULL);
+    s_prev_esc = 1;
+    s_prev_enter = 1;
+    s_prev_lmb = 1;
+}
+
+void bw_settings_menu_open_page(BwSettingsUiMode mode) {
+    ensure_u32();
+    s_st.mode = mode;
+    s_st.listening_act = -1;
+    s_st.from_frontend = 0;
+    s_st.in_mp_arena = g_bw_match.active ? 1 : 0;
     s_st.cursor = 0;
     sync_from_config();
     g_bw_hud.esc_open = 1;
@@ -298,12 +332,25 @@ static void go_back(void) {
             s_st.mode = BW_UI_PAUSE;
             s_st.cursor = 1;
         }
+    } else if (s_st.mode == BW_UI_DISPLAY_WORLD) {
+        s_st.mode = BW_UI_DISPLAY;
+        s_st.cursor = 5;
+    } else if (s_st.mode == BW_UI_KEYBINDS_2) {
+        s_st.mode = BW_UI_KEYBINDS_1;
+        s_st.cursor = 6;
+    } else if (s_st.mode == BW_UI_KEYBINDS_1) {
+        s_st.mode = BW_UI_CONTROLS;
+        s_st.cursor = 5;
+    } else if (s_st.mode == BW_UI_CHEATS) {
+        s_st.mode = BW_UI_GAMEPLAY;
+        s_st.cursor = 6;
     } else {
         int prev_hub_row = 0;
         if (s_st.mode == BW_UI_GFX_FX)   prev_hub_row = 1;
         if (s_st.mode == BW_UI_AUDIO)    prev_hub_row = 2;
         if (s_st.mode == BW_UI_CONTROLS) prev_hub_row = 3;
         if (s_st.mode == BW_UI_GAMEPLAY) prev_hub_row = 4;
+        if (s_st.mode == BW_UI_MODS)     prev_hub_row = 5;
         s_st.mode = BW_UI_HUB;
         s_st.cursor = prev_hub_row;
     }
@@ -407,24 +454,37 @@ static void adjust_or_activate(int row, int dir, int activated) {
             cfg->vsync = !cfg->vsync;
             commit_config_persist(cfg, 1);
         } else if (row == 4) {
-            cfg->texture_filter = (cfg->texture_filter == BW_FILTER_NEAREST) ? BW_FILTER_BILINEAR : BW_FILTER_NEAREST;
-            commit_config_persist(cfg, 1);
-        } else if (row == 5) {
-            cfg->aspect_mode = (cfg->aspect_mode + step + 3) % 3;
-            commit_config_persist(cfg, 1);
-        } else if (row == 6) {
-            cfg->hud_layout = (cfg->hud_layout == BW_HUD_EDGE) ? BW_HUD_SAFE_4_3 : BW_HUD_EDGE;
-            commit_config_persist(cfg, 1);
-        } else if (row == 7) {
             cfg->fps_mode = (cfg->fps_mode == BW_FPS_30) ? BW_FPS_60 : BW_FPS_30;
             commit_config_persist(cfg, 1);
-        } else if (row == 8) {
+        } else if (row == 5 && activated) {
+            s_st.mode = BW_UI_DISPLAY_WORLD;
+            s_st.cursor = 0;
+            sync_from_config();
+        } else if (row == 6 && activated) {
+            go_back();
+        }
+        return;
+    }
+
+    if (s_st.mode == BW_UI_DISPLAY_WORLD) {
+        int step = (dir != 0) ? dir : (activated ? 1 : 0);
+        if (step == 0) return;
+        if (row == 0) {
+            cfg->aspect_mode = (cfg->aspect_mode + step + 3) % 3;
+            commit_config_persist(cfg, 1);
+        } else if (row == 1) {
+            cfg->texture_filter = (cfg->texture_filter == BW_FILTER_NEAREST) ? BW_FILTER_BILINEAR : BW_FILTER_NEAREST;
+            commit_config_persist(cfg, 1);
+        } else if (row == 2) {
+            cfg->hud_layout = (cfg->hud_layout == BW_HUD_EDGE) ? BW_HUD_SAFE_4_3 : BW_HUD_EDGE;
+            commit_config_persist(cfg, 1);
+        } else if (row == 3) {
             cfg->fog_mode = (cfg->fog_mode + step + 3) % 3;
             commit_config_persist(cfg, 1);
-        } else if (row == 9) {
+        } else if (row == 4) {
             cfg->ps1_hud_contrast = !cfg->ps1_hud_contrast;
             commit_config_persist(cfg, 1);
-        } else if (row == 10 && activated) {
+        } else if (row == 5 && activated) {
             cfg->video_mode       = BW_VIDEO_BORDERLESS;
             cfg->width            = 1280;
             cfg->height           = 960;
@@ -438,7 +498,7 @@ static void adjust_or_activate(int row, int dir, int activated) {
             cfg->ps1_hud_contrast = 0;
             commit_config_persist(cfg, 1);
             show_toast("DISPLAY DEFAULTS RESTORED");
-        } else if (row == 11 && activated) {
+        } else if (row == 6 && activated) {
             go_back();
         }
         return;
@@ -507,133 +567,157 @@ static void adjust_or_activate(int row, int dir, int activated) {
 
     if (s_st.mode == BW_UI_CONTROLS) {
         int step = (dir != 0) ? dir : (activated ? 1 : 0);
-        if (s_st.ctrl_tab == 0) {
-            if (row == 0 && step != 0) {
-                cfg->modern_controls = !cfg->modern_controls;
-                cfg->mouse_look_mode = cfg->modern_controls ? BW_MOUSE_LOOK_FREE : BW_MOUSE_LOOK_OFF;
-                commit_config_persist(cfg, 0);
-            } else if (row == 1 && step != 0) {
-                cfg->mouse_look_mode = (cfg->mouse_look_mode + step + 3) % 3;
-                commit_config_persist(cfg, 0);
-            } else if (row == 2 && step != 0) {
-                cfg->mouse_sens += (float)step * 0.2f;
-                if (cfg->mouse_sens < 0.2f) cfg->mouse_sens = 0.2f;
-                if (cfg->mouse_sens > 4.0f) cfg->mouse_sens = 4.0f;
-                commit_config_persist(cfg, 0);
-            } else if (row == 3 && step != 0) {
-                cfg->invert_y = !cfg->invert_y;
-                commit_config_persist(cfg, 0);
-            } else if (row == 4 && step != 0) {
-                cfg->gamepad_deadzone += (float)step * 0.05f;
-                if (cfg->gamepad_deadzone < 0.05f) cfg->gamepad_deadzone = 0.05f;
-                if (cfg->gamepad_deadzone > 0.50f) cfg->gamepad_deadzone = 0.50f;
-                commit_config_persist(cfg, 0);
-            } else if (row == 5 && activated) {
-                show_toast(s_st.gamepad_name[0] ? s_st.gamepad_name : "NO GAMEPAD DETECTED");
-            } else if (row == 6 && activated) {
-                cfg->modern_controls  = 1;
-                cfg->mouse_look_mode  = BW_MOUSE_LOOK_FREE;
-                cfg->mouse_sens       = 1.0f;
-                cfg->invert_y         = 0;
-                cfg->gamepad_deadzone = 0.18f;
-                commit_config_persist(cfg, 0);
-                show_toast("CONTROL SETTINGS RESET");
-            } else if (row == 7 && activated) {
-                go_back();
-            }
-        } else {
-            /* Tab 1: Interactive Keybinds (rows 0..9 = actions, 10 = reset, 11 = back) */
-            if (row >= 0 && row < BW_ACTION_COUNT && activated) {
-                s_st.listening_act = row;
-                s_prev_enter = 1;
-                s_prev_lmb = 1;
-                s_prev_esc = 1;
-                show_toast("PRESS ANY KEY OR MOUSE BUTTON (ESC=CANCEL)");
-            } else if (row == BW_ACTION_COUNT && activated) {
-                static const int32_t k_def_vk[BW_ACTION_COUNT] = {
-                    'W', 'S', 0x25, 0x27, 'A', 'D', 0xA2, 'C', 0x20, 'T', 'V', 0xA0
-                };
-                for (int i = 0; i < BW_ACTION_COUNT; i++) cfg->keybinds[i] = k_def_vk[i];
-                commit_config_persist(cfg, 0);
-                show_toast("KEYBINDS RESET TO DEFAULTS");
-            } else if (row == BW_ACTION_COUNT + 1 && activated) {
-                go_back();
-            }
+        if (row == 0 && step != 0) {
+            cfg->modern_controls = !cfg->modern_controls;
+            cfg->mouse_look_mode = cfg->modern_controls ? BW_MOUSE_LOOK_FREE : BW_MOUSE_LOOK_OFF;
+            commit_config_persist(cfg, 0);
+        } else if (row == 1 && step != 0) {
+            cfg->mouse_look_mode = (cfg->mouse_look_mode + step + 3) % 3;
+            commit_config_persist(cfg, 0);
+        } else if (row == 2 && step != 0) {
+            cfg->mouse_sens += (float)step * 0.2f;
+            if (cfg->mouse_sens < 0.2f) cfg->mouse_sens = 0.2f;
+            if (cfg->mouse_sens > 4.0f) cfg->mouse_sens = 4.0f;
+            commit_config_persist(cfg, 0);
+        } else if (row == 3 && step != 0) {
+            cfg->invert_y = !cfg->invert_y;
+            commit_config_persist(cfg, 0);
+        } else if (row == 4 && step != 0) {
+            cfg->gamepad_deadzone += (float)step * 0.05f;
+            if (cfg->gamepad_deadzone < 0.05f) cfg->gamepad_deadzone = 0.05f;
+            if (cfg->gamepad_deadzone > 0.50f) cfg->gamepad_deadzone = 0.50f;
+            commit_config_persist(cfg, 0);
+        } else if (row == 5 && activated) {
+            s_st.mode = BW_UI_KEYBINDS_1;
+            s_st.cursor = 0;
+            sync_from_config();
+        } else if (row == 6 && activated) {
+            cfg->modern_controls  = 1;
+            cfg->mouse_look_mode  = BW_MOUSE_LOOK_FREE;
+            cfg->mouse_sens       = 1.0f;
+            cfg->invert_y         = 0;
+            cfg->gamepad_deadzone = 0.18f;
+            commit_config_persist(cfg, 0);
+            show_toast("CONTROL SETTINGS RESET");
+        } else if (row == 7 && activated) {
+            go_back();
+        }
+        return;
+    }
+
+    if (s_st.mode == BW_UI_KEYBINDS_1) {
+        if (row >= 0 && row < 6 && activated) {
+            s_st.listening_act = row;
+            s_prev_enter = 1;
+            s_prev_lmb = 1;
+            s_prev_esc = 1;
+            show_toast("PRESS ANY KEY OR MOUSE BUTTON");
+        } else if (row == 6 && activated) {
+            s_st.mode = BW_UI_KEYBINDS_2;
+            s_st.cursor = 0;
+            sync_from_config();
+        } else if (row == 7 && activated) {
+            go_back();
+        }
+        return;
+    }
+
+    if (s_st.mode == BW_UI_KEYBINDS_2) {
+        if (row >= 0 && row < 6 && activated) {
+            s_st.listening_act = row + 6;
+            s_prev_enter = 1;
+            s_prev_lmb = 1;
+            s_prev_esc = 1;
+            show_toast("PRESS ANY KEY OR MOUSE BUTTON");
+        } else if (row == 6 && activated) {
+            static const int32_t k_def_vk[BW_ACTION_COUNT] = {
+                'W', 'S', 0x25, 0x27, 'A', 'D', 0xA2, 'C', 0x20, 'T', 'V', 0xA0
+            };
+            for (int i = 0; i < BW_ACTION_COUNT; i++) cfg->keybinds[i] = k_def_vk[i];
+            commit_config_persist(cfg, 0);
+            show_toast("KEYBINDS RESET");
+        } else if (row == 7 && activated) {
+            go_back();
         }
         return;
     }
 
     if (s_st.mode == BW_UI_GAMEPLAY) {
         int step = (dir != 0) ? dir : (activated ? 1 : 0);
-        if (s_st.gp_tab == 0) {
-            /* Tab 0: Gameplay & HUD */
-            if (row == 0 && step != 0) {
-                cfg->skip_fmv = !cfg->skip_fmv;
-                commit_config_persist(cfg, 0);
-            } else if (row == 1 && step != 0) {
-                cfg->fmv_source = (cfg->fmv_source + step + 3) % 3;
-                commit_config_persist(cfg, 0);
-            } else if (row == 2 && step != 0) {
-                cfg->hud_kill_feed = !cfg->hud_kill_feed;
-                commit_config_persist(cfg, 0);
-            } else if (row == 3 && step != 0) {
-                cfg->hud_hit_feedback = !cfg->hud_hit_feedback;
-                commit_config_persist(cfg, 0);
-            } else if (row == 4 && step != 0) {
-                cfg->default_bot_count = ((cfg->default_bot_count - 1 + step + 3) % 3) + 1;
-                g_bw_hud.num_bots = cfg->default_bot_count;
-                commit_config_persist(cfg, 0);
-            } else if (row == 5 && step != 0) {
-                cfg->default_bot_diff = (cfg->default_bot_diff + step + 3) % 3;
-                g_bw_hud.difficulty = cfg->default_bot_diff;
-                commit_config_persist(cfg, 0);
-            } else if (row == 6 && activated) {
-                go_back();
-            }
-        } else {
-            /* Tab 1: Cheats & Debug */
-            if (row == 0 && step != 0) {
-                g_bw_hud.dbg_god_mode = !g_bw_hud.dbg_god_mode;
-                if (g_bw_hud.dbg_god_mode) {
-                    *(volatile uint8_t*)0x004badeeu |= 0x03u;
-                    show_toast("INFINITE HP: ON");
-                } else {
-                    *(volatile uint8_t*)0x004badeeu &= (uint8_t)~0x03u;
-                    *(volatile uint32_t*)(0x0050abe0u + 0x164u) &= ~0x40u;
-                    show_toast("INFINITE HP: OFF");
-                }
-                sync_from_config();
-            } else if (row == 1 && step != 0) {
-                cfg->no_energon_drain = !cfg->no_energon_drain;
-                commit_config_persist(cfg, 0);
-                show_toast(cfg->no_energon_drain ? "NO ENERGON DRAIN: ON" : "NO ENERGON DRAIN: OFF");
-            } else if (row == 2 && activated) {
-                int16_t gs = *(volatile int16_t*)0x00508c8cu;
-                uint32_t cstats = *(volatile uint32_t*)(0x0050abe0u + 0x1d4u);
-                if (gs == 2 && cstats != 0u) {
-                    uint16_t max_hp = *(volatile uint16_t*)(cstats + 0xd4u);
-                    if (max_hp == 0u) max_hp = 1000u;
-                    *(volatile int16_t*)(0x0050abe0u + 0x168u) = (int16_t)max_hp;
-                    *(volatile int32_t*)(0x0050abe0u + 0x304u) = 0;
-                    *(volatile uint32_t*)0x0050b248u = 0x12u;
-                    *(volatile int32_t*)0x0050b24cu  = 10;
-                    show_toast("HEALED + 10 ROCKETS");
-                } else {
-                    show_toast("ENTER A LEVEL TO HEAL");
-                }
-            } else if (row == 3 && activated) {
-                bw_cheats_unlock_all_missions();
-                show_toast("ALL MISSIONS & RESCUE STAGES UNLOCKED");
-            } else if (row == 4 && activated) {
-                bw_cheats_unlock_all_fighters();
-                show_toast("ALL 12 TRANSFORMERS UNLOCKED");
-            } else if (row == 5 && step != 0) {
-                g_bw_hud.dbg_hud_open = !g_bw_hud.dbg_hud_open;
-                sync_from_config();
-            } else if (row == 6 && activated) {
-                go_back();
-            }
+        if (row == 0 && step != 0) {
+            cfg->skip_fmv = !cfg->skip_fmv;
+            commit_config_persist(cfg, 0);
+        } else if (row == 1 && step != 0) {
+            cfg->fmv_source = (cfg->fmv_source + step + 3) % 3;
+            commit_config_persist(cfg, 0);
+        } else if (row == 2 && step != 0) {
+            cfg->hud_kill_feed = !cfg->hud_kill_feed;
+            commit_config_persist(cfg, 0);
+        } else if (row == 3 && step != 0) {
+            cfg->hud_hit_feedback = !cfg->hud_hit_feedback;
+            commit_config_persist(cfg, 0);
+        } else if (row == 4 && step != 0) {
+            cfg->default_bot_count = ((cfg->default_bot_count - 1 + step + 3) % 3) + 1;
+            g_bw_hud.num_bots = cfg->default_bot_count;
+            commit_config_persist(cfg, 0);
+        } else if (row == 5 && step != 0) {
+            cfg->default_bot_diff = (cfg->default_bot_diff + step + 3) % 3;
+            g_bw_hud.difficulty = cfg->default_bot_diff;
+            commit_config_persist(cfg, 0);
+        } else if (row == 6 && activated) {
+            s_st.mode = BW_UI_CHEATS;
+            s_st.cursor = 0;
+            sync_from_config();
+        } else if (row == 7 && activated) {
+            go_back();
         }
+        return;
+    }
+
+    if (s_st.mode == BW_UI_CHEATS) {
+        int step = (dir != 0) ? dir : (activated ? 1 : 0);
+        if (row == 0 && step != 0) {
+            g_bw_hud.dbg_god_mode = !g_bw_hud.dbg_god_mode;
+            if (g_bw_hud.dbg_god_mode) {
+                *(volatile uint8_t*)0x004badeeu |= 0x03u;
+                show_toast("INFINITE HP: ON");
+            } else {
+                *(volatile uint8_t*)0x004badeeu &= (uint8_t)~0x03u;
+                *(volatile uint32_t*)(0x0050abe0u + 0x164u) &= ~0x40u;
+                show_toast("INFINITE HP: OFF");
+            }
+            sync_from_config();
+        } else if (row == 1 && step != 0) {
+            cfg->no_energon_drain = !cfg->no_energon_drain;
+            commit_config_persist(cfg, 0);
+            show_toast(cfg->no_energon_drain ? "NO ENERGON DRAIN: ON" : "NO ENERGON DRAIN: OFF");
+        } else if (row == 2 && activated) {
+            int16_t gs = *(volatile int16_t*)0x00508c8cu;
+            uint32_t cstats = *(volatile uint32_t*)(0x0050abe0u + 0x1d4u);
+            if (gs == 2 && cstats != 0u) {
+                uint16_t max_hp = *(volatile uint16_t*)(cstats + 0xd4u);
+                if (max_hp == 0u) max_hp = 1000u;
+                *(volatile int16_t*)(0x0050abe0u + 0x168u) = (int16_t)max_hp;
+                *(volatile int32_t*)(0x0050abe0u + 0x304u) = 0;
+                *(volatile uint32_t*)0x0050b248u = 0x12u;
+                *(volatile int32_t*)0x0050b24cu  = 10;
+                show_toast("HEALED + 10 ROCKETS");
+            } else {
+                show_toast("ENTER A LEVEL TO HEAL");
+            }
+        } else if (row == 3 && activated) {
+            bw_cheats_unlock_all_missions();
+            show_toast("ALL MISSIONS UNLOCKED");
+        } else if (row == 4 && activated) {
+            bw_cheats_unlock_all_fighters();
+            show_toast("ALL FIGHTERS UNLOCKED");
+        } else if (row == 5 && step != 0) {
+            g_bw_hud.dbg_hud_open = !g_bw_hud.dbg_hud_open;
+            sync_from_config();
+        } else if (row == 6 && activated) {
+            go_back();
+        }
+        return;
     }
 }
 
@@ -711,23 +795,8 @@ void bw_settings_menu_tick(void) {
         go_back();
         return;
     }
-    if (s_st.mode == BW_UI_GAMEPLAY) {
-        if (bool_edge(key_down('Q') || (pad & BW_PAD_UI_TAB_L), &s_prev_q) ||
-            bool_edge(key_down('E') || (pad & BW_PAD_UI_TAB_R), &s_prev_e) ||
-            key_edge(VK_TAB, &s_prev_tab)) {
-            s_st.gp_tab = !s_st.gp_tab;
-            s_st.cursor = 0;
-        }
-    } else if (s_st.mode == BW_UI_CONTROLS) {
-        if (bool_edge(key_down('Q') || (pad & BW_PAD_UI_TAB_L), &s_prev_q) ||
-            bool_edge(key_down('E') || (pad & BW_PAD_UI_TAB_R), &s_prev_e) ||
-            key_edge(VK_TAB, &s_prev_tab)) {
-            s_st.ctrl_tab = !s_st.ctrl_tab;
-            s_st.cursor = 0;
-        }
-    }
 
-    /* 2. Mouse hover & click hit-testing in virtual 640x480 space */
+    /* 2. Mouse hover & click hit-testing in centered 4:3 virtual 640x480 space */
     HWND hwnd = *(HWND*)0x00524334u;
     s_st.mouse_valid = 0;
     if (hwnd && s_GetCursorPos && s_ScreenToClient && s_GetClientRect) {
@@ -737,18 +806,22 @@ void bw_settings_menu_tick(void) {
             int cw = rc.right - rc.left;
             int ch = rc.bottom - rc.top;
             if (cw > 0 && ch > 0 && pt.x >= 0 && pt.y >= 0 && pt.x < cw && pt.y < ch) {
-                float vx = (float)pt.x * 640.0f / (float)cw;
-                float vy = (float)pt.y * 480.0f / (float)ch;
+                int ov_x = 0, ov_y = 0, ov_w = cw, ov_h = ch;
+                if (cw * 3 > ch * 4) {
+                    ov_w = (ch * 4) / 3;
+                    ov_x = (cw - ov_w) / 2;
+                } else if (cw * 3 < ch * 4) {
+                    ov_h = (cw * 3) / 4;
+                    ov_y = (ch - ov_h) / 2;
+                }
+                float vx = (float)(pt.x - ov_x) * 640.0f / (float)ov_w;
+                float vy = (float)(pt.y - ov_y) * 480.0f / (float)ov_h;
                 s_st.mouse_x = vx;
                 s_st.mouse_y = vy;
                 s_st.mouse_valid = 1;
 
-                int has_tabs = (s_st.mode == BW_UI_GAMEPLAY || s_st.mode == BW_UI_CONTROLS) ? 1 : 0;
-                float row_y0 = has_tabs ? 118.0f : 92.0f;
-                float row_step = 32.0f;
-                if (s_st.mode == BW_UI_DISPLAY) { row_y0 = 86.0f; row_step = 24.5f; }
-                else if (s_st.mode == BW_UI_CONTROLS && s_st.ctrl_tab == 0) { row_y0 = 114.0f; row_step = 28.0f; }
-                else if (s_st.mode == BW_UI_CONTROLS && s_st.ctrl_tab == 1) { row_y0 = 114.0f; row_step = 19.5f; }
+                float row_y0 = 110.0f, row_step = 46.0f;
+                get_menu_layout(s_st.mode, &row_y0, &row_step);
 
                 int lmb_click = key_edge(VK_LBUTTON, &s_prev_lmb);
                 int rmb_click = key_edge(VK_RBUTTON, &s_prev_rmb);
@@ -758,29 +831,15 @@ void bw_settings_menu_tick(void) {
                     return;
                 }
 
-                /* Sub-tab pills hit test: Y=[82..106] */
-                if (has_tabs && lmb_click && vy >= 80.0f && vy <= 108.0f) {
-                    if (vx >= 78.0f && vx <= 314.0f) {
-                        if (s_st.mode == BW_UI_GAMEPLAY) s_st.gp_tab = 0; else s_st.ctrl_tab = 0;
-                        s_st.cursor = 0;
-                        return;
-                    }
-                    if (vx >= 326.0f && vx <= 562.0f) {
-                        if (s_st.mode == BW_UI_GAMEPLAY) s_st.gp_tab = 1; else s_st.ctrl_tab = 1;
-                        s_st.cursor = 0;
-                        return;
-                    }
-                }
-
-                if (vx >= 78.0f && vx <= 562.0f) {
+                if (vx >= 50.0f && vx <= 590.0f) {
                     for (int r = 0; r < rows; r++) {
                         float ry = row_y0 + (float)r * row_step;
-                        if (vy >= ry - 2.0f && vy <= ry + row_step - 2.0f) {
+                        if (vy >= ry - 4.0f && vy <= ry + row_step - 4.0f) {
                             s_st.cursor = r;
                             if (lmb_click) {
                                 int allow_left_dec = (s_st.mode != BW_UI_PAUSE && s_st.mode != BW_UI_HUB &&
-                                                      !(s_st.mode == BW_UI_CONTROLS && s_st.ctrl_tab == 1)) ? 1 : 0;
-                                if (allow_left_dec && vx >= 330.0f && vx <= 445.0f) {
+                                                      s_st.mode != BW_UI_KEYBINDS_1 && s_st.mode != BW_UI_KEYBINDS_2) ? 1 : 0;
+                                if (allow_left_dec && vx >= 340.0f && vx <= 460.0f) {
                                     adjust_or_activate(r, -1, 0);
                                 } else {
                                     adjust_or_activate(r, 0, 1);

@@ -335,12 +335,17 @@ HMODULE bw_cdda_ensure_openal_mod(void) {
     return s_oal_mod;
 }
 
+static int is_test_audio_enabled(void) {
+    const char* v = getenv("BW_TEST_AUDIO");
+    return (v && strcmp(v, "1") == 0) ? 1 : 0;
+}
+
 static void play_track(int track) {
     const BwRuntimeConfig* cfg = BwCore_GetConfig();
     if (!cfg) return;
     if (s_bgm_volume < 0) s_bgm_volume = cfg->bgm_volume;
     s_current_track = track;
-    if (cfg->cli_mute_bgm || s_bgm_volume <= 0) {
+    if (cfg->cli_mute_bgm || (cfg->cli_verify_frames > 0 && !is_test_audio_enabled()) || s_bgm_volume <= 0) {
         s_playing = 1;
         return;
     }
@@ -508,7 +513,7 @@ void bw_cdda_set_volume(int vol_0_100) {
 
 void bw_cdda_ensure_arena_bgm(int arena_idx) {
     const BwRuntimeConfig* cfg = BwCore_GetConfig();
-    if (!cfg || cfg->cli_mute_bgm) return;
+    if (!cfg || cfg->cli_mute_bgm || (cfg->cli_verify_frames > 0 && !is_test_audio_enabled())) return;
     parse_cue_once();
     int track = 2 + (arena_idx >= 0 ? (arena_idx % 10) : 0);
     if (track > s_num_tracks) track = 2;

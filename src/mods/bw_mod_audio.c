@@ -335,6 +335,12 @@ static int play_custom_sfx(uint16_t sfx_id) {
     unsigned int src = s_sfx_sources[s_sfx_next_src];
     s_sfx_next_src = (s_sfx_next_src + 1) % BW_SFX_POOL_SIZE;
     float gain = (float)cfg->sfx_volume / 100.0f;
+    {
+        const char* ta = getenv("BW_TEST_AUDIO");
+        if (cfg->cli_verify_frames > 0 && !(ta && strcmp(ta, "1") == 0)) {
+            gain = 0.0f;
+        }
+    }
     if (gain < 0.0f) gain = 0.0f;
     if (gain > 1.0f) gain = 1.0f;
 

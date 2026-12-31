@@ -24,15 +24,17 @@ A native Windows 11 modernization and multiplayer revival of Millennium Interact
 
 ## What's New Over the Original Game
 
-- **Widescreen and 60 FPS Smoothness:** Play in true 16:9 or 21:9 widescreen or classic 4:3 at 1080p, 1440p, or 4K. Switch live between 30 FPS and 60 FPS while keeping original gameplay speed and weapon timers identical.
-- **Optional Graphics FX:** All visual effects start off to preserve the original 1998 look. Open **Options -> Graphics** anytime to toggle anti-aliasing, bloom, dynamic lights, anisotropic filtering, and extended draw distance.
-- **Offline 4-Player Bot Skirmish:** Select the combined Maximal/Predacon head on the title screen to open the Multiplayer hub. Battle across all 7 retail PC arenas plus 3 bonus campaign arenas (`Desert Canyon`, `Volcano Ridge`, and `Ice Valley`).
-- **Tactical AI Bots:** Pick from all 10 playable Transformers and choose Easy, Normal, or Hard bots. Bots navigate arenas, avoid hazards, time pickups, and switch between Beast and Robot modes.
-- **Online and LAN Multiplayer:** Replaces the dead DirectPlay and MSN Gaming Zone stack with native TCP/UDP networking. Host or join LAN games automatically, connect by IP, mix human players with AI bots, or click **Launch 2nd Window** for 2-player same-PC play.
-- **Full Single-Player Campaign:** Play all 27 Maximal and Predacon missions and all 4 Flying Rescue Missions with working saves. Optional No Energon Drain and Unlock cheats live in **Options -> Gameplay -> Cheats**.
-- **Modern Controls and Gamepad Support:** Includes modern WASD + Mouse-Look, Classic 1998 controls, full 12-action keybind remapping, and dual-analog SDL2 gamepad support with hotplug.
-- **PC and Optional PS1 Disc Media:** Plays original 1998 PC music and cutscenes straight from your PC disc image. Drop an optional PlayStation 1 disc image (USA, Europe, or Japan) into your folder to switch between PC and PS1 soundtracks and cutscenes in Options.
-- **Multi-Pack Mod Manager:** Drop custom voice, music, HD texture, or 3D model packs into `mods/` and toggle them in **Options -> Mods**. Built-in tools can dump stock voices and textures for modding.
+- True 16:9 or 21:9 widescreen, or classic 4:3, at 1080p, 1440p, or 4K.
+- Switch live between 30 FPS and 60 FPS at original game speed.
+- Optional anti-aliasing, bloom, dynamic lights, anisotropic filtering, and extended draw distance in Options.
+- Offline 4-player bot skirmish across 7 retail arenas plus Desert Canyon, Volcano Ridge, and Ice Valley.
+- Easy, Normal, and Hard AI bots that navigate, grab pickups, and transform.
+- Native TCP/UDP LAN and Internet multiplayer with auto-discovery, IP connect, and Launch 2nd Screen.
+- All 27 Maximal and Predacon missions and 4 Flying Rescue Missions with saves.
+- No Energon Drain, God Mode, and unlock cheats in Options -> Gameplay -> Cheats.
+- Modern WASD + Mouse-Look, Classic 1998 controls, 12-action keybinds, and SDL2 gamepads.
+- PC and optional PS1 disc audio and cutscene switching inside Options.
+- Multi-pack mod manager in `mods/` for custom voices, music, textures, and models.
 
 ## How to Play
 

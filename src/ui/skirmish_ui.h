@@ -15,6 +15,7 @@ extern "C" {
 void bw_overlay_render(int viewport_w, int viewport_h,
                        const BwSkirmishHudState* hud,
                        const BwSettingsMenuState* settings);
+void bw_overlay_shutdown(void);
 
 #ifdef __cplusplus
 }
