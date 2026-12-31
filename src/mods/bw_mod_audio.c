@@ -84,6 +84,17 @@ static int           s_alias_pack_idx = -1;
 
 static uint8_t       s_logged_bits[65536 / 8];
 
+#ifdef _MSC_VER
+static int __declspec(naked) __declspec(noinline) orig_MRSNDPlaySound_tramp(
+    uint32_t sfx_id, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
+    __asm {
+        sub esp, 4
+        mov eax, dword ptr ds:[0x004c4988]
+        push 0x00487428
+        ret
+    }
+}
+#else
 static int __attribute__((naked, noinline)) orig_MRSNDPlaySound_tramp(
     uint32_t sfx_id, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
     (void)sfx_id; (void)a1; (void)a2; (void)a3; (void)a4;
@@ -95,6 +106,7 @@ static int __attribute__((naked, noinline)) orig_MRSNDPlaySound_tramp(
         ::: "memory"
     );
 }
+#endif
 
 static uint16_t rd16(const uint8_t* p) {
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);

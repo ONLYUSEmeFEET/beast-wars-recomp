@@ -13,6 +13,15 @@
 
 typedef void* (__cdecl *MRAllocMemFn)(uint32_t size, const char* tag);
 
+#ifdef _MSC_VER
+static int __declspec(naked) __declspec(noinline) orig_MRLoadResource_tramp(uint32_t res_id) {
+    __asm {
+        mov dword ptr ds:[0x00513840], 1
+        push 0x0048a31a
+        ret
+    }
+}
+#else
 static int __attribute__((naked, noinline)) orig_MRLoadResource_tramp(uint32_t res_id) {
     (void)res_id;
     __asm__ volatile(
@@ -22,6 +31,7 @@ static int __attribute__((naked, noinline)) orig_MRLoadResource_tramp(uint32_t r
         ::: "memory"
     );
 }
+#endif
 
 static int resolve_mwd_override(uint32_t res_id, char* out_path, size_t out_sz) {
     static const char* const k_exts[] = { "xar", "xmr", "vlo", "wad", "map", "dat", "bin" };

@@ -382,8 +382,7 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show) {
     sei.lpVerb       = "open";
     sei.lpFile       = dst_exe;
     sei.lpDirectory  = cfg.runtime_dir;
-    sei.nShow        = (s_headless || (getenv("BW_HEADLESS") && strcmp(getenv("BW_HEADLESS"), "1") == 0))
-                       ? SW_HIDE : SW_SHOWNORMAL;
+    sei.nShow        = SW_SHOWNORMAL;
 
     if (!ShellExecuteExA(&sei) || !sei.hProcess) {
         DeleteFileA(launch_cfg_path);

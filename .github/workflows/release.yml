@@ -1,4 +1,4 @@
-name: Build & Release (Windows x86)
+name: Build & Release (Windows)
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version label (e.g. v1.0.0)'
+        description: 'Release version label (e.g. v0.2.3)'
         required: false
         default: 'dev'
 
@@ -18,60 +18,61 @@ permissions:
   contents: write
 
 jobs:
-  build-windows-x86:
+  build-windows:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup MSYS2 MinGW32 (32-bit GCC, CMake, Ninja)
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW32
-          update: true
-          install: >-
-            mingw-w64-i686-gcc
-            mingw-w64-i686-cmake
-            mingw-w64-i686-ninja
-
-      - name: Download prebuilt SDL2 & OpenAL Soft (Win32)
+      - name: Download prebuilt SDL2 VC & OpenAL Soft (Win32)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path third_party | Out-Null
-          Invoke-WebRequest -Uri "https://github.com/libsdl-org/SDL/releases/download/release-2.30.11/SDL2-devel-2.30.11-mingw.tar.gz" -OutFile "third_party/sdl2.tar.gz"
-          tar -xzf third_party/sdl2.tar.gz -C third_party
+          Invoke-WebRequest -Uri "https://github.com/libsdl-org/SDL/releases/download/release-2.30.11/SDL2-devel-2.30.11-VC.zip" -OutFile "third_party/sdl2.zip"
+          Expand-Archive -Path "third_party/sdl2.zip" -DestinationPath "third_party" -Force
           Move-Item -Force "third_party/SDL2-2.30.11" "third_party/SDL2"
           Invoke-WebRequest -Uri "https://github.com/kcat/openal-soft/releases/download/1.24.2/openal-soft-1.24.2-bin.zip" -OutFile "third_party/openal.zip"
-          Expand-Archive -Path third_party/openal.zip -DestinationPath third_party -Force
+          Expand-Archive -Path "third_party/openal.zip" -DestinationPath "third_party" -Force
           Move-Item -Force "third_party/openal-soft-1.24.2-bin" "third_party/openal-soft"
 
-      - name: Configure & Build DLLs (32-bit MinGW Release)
-        shell: msys2 {0}
+      - name: Setup MSVC x86 Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+
+      - name: Build 4 x86 DLLs with MSVC x86 /MT
+        shell: pwsh
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j 4
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build --target WINPLAY WINSTR BWD3D16R bw_mp_core -j 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -Force "third_party/SDL2/lib/x86/SDL2.dll" "build/SDL2.dll"
+          Copy-Item -Force "third_party/openal-soft/bin/Win32/soft_oal.dll" "build/OpenAL32.dll"
 
       - name: Setup MSVC x64 Developer Environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
-      - name: Build bw_launcher.exe with MSVC x64 (self-contained /MT UCRT PE)
+      - name: Build bw_launcher.exe with MSVC x64 /MT
         shell: pwsh
         run: |
           rc /nologo /I src /I src/launcher /I build /fo build/bw_launcher.res src/launcher/bw_launcher.rc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cl /nologo /O2 /MT /W3 /D_CRT_SECURE_NO_WARNINGS /I src /I build `
              src/launcher/bw_launcher.c src/launcher/pc_disc_extract.c src/launcher/min_inflate.c src/common/bw_config.c `
              build/bw_launcher.res `
              /Fe:build/bw_launcher.exe `
              /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /TSAWARE `
              user32.lib gdi32.lib shell32.lib comdlg32.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package clean Windows release zip
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" -replace '^v','' } else { "${{ github.event.inputs.version || 'dev' }}" }
-          ./tools/package_release.ps1 -Version $ver
+          ./tools/package_release.ps1 -Version $ver -NoStrip
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

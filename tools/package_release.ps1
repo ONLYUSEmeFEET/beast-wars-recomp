@@ -2,7 +2,8 @@
 # Contains ZERO copyrighted retail game assets and ZERO user beastwars.ini configs.
 param(
     [string]$Version = "0.2.3",
-    [switch]$ScanVT
+    [switch]$ScanVT,
+    [switch]$NoStrip
 )
 
 $ErrorActionPreference = "Stop"
@@ -37,17 +38,16 @@ foreach ($item in $required) {
     Copy-Item -Force $srcPath (Join-Path $stage $item.Dst)
 }
 
-# Strip debug symbols cleanly (use --strip-unneeded on DLLs to preserve export tables)
-$stripExe = Join-Path $root "third_party\mingw32\bin\strip.exe"
-if (-not (Test-Path $stripExe)) {
-    $stripCmd = Get-Command strip.exe -ErrorAction SilentlyContinue
-    if ($stripCmd) { $stripExe = $stripCmd.Source } else { $stripExe = $null }
-}
-if ($stripExe) {
-    # Only strip MinGW DLLs (--strip-unneeded preserves export tables); Release builds already strip bw_launcher.exe
-    # and MSVC-built bw_launcher.exe must NOT be touched by GNU strip.exe.
-    foreach ($dll in @("BWD3D16R.DLL", "bw_mp_core.dll", "WINPLAY.DLL", "WINSTR.DLL")) {
-        & $stripExe --strip-unneeded (Join-Path $stage $dll)
+if (-not $NoStrip) {
+    $stripExe = Join-Path $root "third_party\mingw32\bin\strip.exe"
+    if (-not (Test-Path $stripExe)) {
+        $stripCmd = Get-Command strip.exe -ErrorAction SilentlyContinue
+        if ($stripCmd) { $stripExe = $stripCmd.Source } else { $stripExe = $null }
+    }
+    if ($stripExe) {
+        foreach ($dll in @("BWD3D16R.DLL", "bw_mp_core.dll", "WINPLAY.DLL", "WINSTR.DLL")) {
+            & $stripExe --strip-unneeded (Join-Path $stage $dll)
+        }
     }
 }
 
